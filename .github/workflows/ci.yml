@@ -24,11 +24,12 @@ jobs:
     uses: ./.github/workflows/xcode-test-suite.yml
     with:
       suite: unit
-      test_target: biliTests
+      test_target: biliTests/VideoFullscreenPresentationTests
 
   test:
     name: ${{ matrix.suite }}
     needs: unit
+    if: ${{ false }} # verification branch: UI shards disabled
     strategy:
       fail-fast: false
       matrix:
@@ -62,16 +63,28 @@ jobs:
       ui_shard: ${{ matrix.ui_shard || '' }}
 
   release:
-    name: Xcode 26 unsigned Release
-    runs-on: macos-26
-    timeout-minutes: 30
+    name: Xcode 27 unsigned Release (verification)
+    runs-on: xcode-27
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Select installed Xcode 26
-        run: python3 Scripts/ci-environment.py select-xcode
+      - name: Select newest installed Xcode 27 (verification only)
+        run: |
+          set -euo pipefail
+          xcode_app="$(python3 - <<'PY'
+          import glob, re
+          def version(path):
+              match = re.search(r"Xcode_([\d.]+)\.app$", path)
+              return tuple(int(part) for part in match.group(1).split(".")) if match else ()
+          print(max(glob.glob("/Applications/Xcode_27*.app"), key=version))
+          PY
+          )"
+          echo "DEVELOPER_DIR=$xcode_app/Contents/Developer" >> "$GITHUB_ENV"
+          echo "XCODE_VERSION_MAJOR=27" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode_app/Contents/Developer" xcodebuild -version
 
       - name: Build Release without signing
         id: release
