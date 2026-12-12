@@ -225,6 +225,21 @@ final class PortraitPlaybackModeTests: XCTestCase {
         XCTAssertEqual(source.loadMoreCount, 0)
         XCTAssertFalse(session.beginPagingGesture())
     }
+    @MainActor func testResumedSessionContinuesFromTheVideoOnScreen() {
+        let source = FakePortraitFeedSource(videos: [video("A"), video("B"), video("C")])
+        let session = PortraitFeedSession(
+            startVideo: video("A"), candidates: source.portraitFeedVideos, source: source)
+        session.endPresentation()
+        session.resumePresentation(showing: video("C"))
+        XCTAssertTrue(session.isPresentationActive)
+        XCTAssertEqual(session.currentVideo?.bvid, "C")
+        session.endPresentation()
+        // A video the detail page switched to in place (合集, auto-play) joins the list after the current one.
+        session.resumePresentation(showing: video("X"))
+        XCTAssertEqual(session.items.map(\.bvid), ["A", "B", "C", "X"])
+        XCTAssertEqual(session.currentVideo?.bvid, "X")
+        XCTAssertEqual(session.neighbor(.previous)?.bvid, "C")
+    }
 }
 
 @MainActor private final class FakePortraitFeedSource: PortraitFeedSource {

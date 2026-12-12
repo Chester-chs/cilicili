@@ -45,6 +45,16 @@ extension VideoDetailViewModel {
             .playbackRecovery, metricsID: video.bvid, title: video.title,
             message: "portraitFeed action=switch target=\(video.bvid)")
     }
+    /// True when the page came from the portrait player and was collapsed: its fullscreen button returns there.
+    var canResumePortraitFeedPresentation: Bool {
+        guard let portraitFeed, !portraitFeed.isPresentationActive else { return false }
+        return playbackContentMode == .video && !detail.isPGCEpisode && !isPlaybackInvalidatedForNavigation
+            && !isPlaybackTerminatedForNavigation
+    }
+    func resumePortraitFeedPresentation() {
+        guard canResumePortraitFeedPresentation, let portraitFeed else { return }
+        portraitFeed.resumePresentation(showing: detail)
+    }
     /// Collapsing to the regular detail page: paging stops and the inline content skipped while swiping loads.
     func endPortraitFeedPresentation() {
         guard let portraitFeed, portraitFeed.isPresentationActive else { return }

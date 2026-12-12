@@ -2960,6 +2960,7 @@ struct VideoRotationFrameReportFloatingWindow: View {
             })
     }
     private func requestFullscreen() {
+        if resumePortraitFeedPresentationIfPossible() { return }
         if !libraryStore.usesSystemNativePlaybackControlsUI,
            let surfaceHost = contentController.contentModel.activeSurfaceHost
         {
@@ -3330,6 +3331,24 @@ extension VideoDetailRotationBridgeViewController {
     fileprivate func reassertPortraitFeedPresentationIfNeeded() {
         guard isPortraitFeedPresentationActive, !rotationCoordinator.isPortraitFullscreen else { return }
         rotationCoordinator.setPortraitFullscreen(true)
+    }
+    /// A page that came from the portrait player goes back to it from its fullscreen button, phone upright.
+    fileprivate func resumePortraitFeedPresentationIfPossible() -> Bool {
+        let viewModel = contentController.viewModel
+        guard viewModel.canResumePortraitFeedPresentation, !fullscreenStage.isActive,
+            !rotationCoordinator.isAnyFullscreen, !rotationCoordinator.isTransitioning,
+            HomePortraitPlaybackPolicy.isEligibleEnvironment(window: view.window)
+        else { return false }
+        viewModel.resumePortraitFeedPresentation()
+        guard isPortraitFeedPresentationActive else { return false }
+        contentController.contentModel.activeSurfaceHost?.requestPlaybackControlsHideForRotation()
+        setImmersivePlayback(true)
+        rotationCoordinator.setPortraitFullscreen(true)
+        contentController.recoverStableLayout()
+        updateOrientationLock()
+        setNeedsStatusBarAppearanceUpdate()
+        setNeedsUpdateOfHomeIndicatorAutoHidden()
+        return true
     }
     /// Only the left-edge pop returns to the home feed; the full-width content pop would fight with seeking.
     fileprivate func portraitFeedAllowsSystemBackGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

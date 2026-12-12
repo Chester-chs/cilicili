@@ -133,6 +133,21 @@ nonisolated enum PortraitFeedPagingPolicy {
         preloadNeighbors()
         loadMoreIfNeeded()
     }
+    /// Re-enters the portrait player from the regular detail page (its fullscreen button). The video on screen
+    /// becomes the current item; one the page switched to in the meantime (合集, auto-play) joins the list after it.
+    func resumePresentation(showing video: VideoItem) {
+        guard !isPresentationActive else { return }
+        if let index = items.firstIndex(where: { $0.bvid == video.bvid }) {
+            currentIndex = index
+        } else if HomePortraitPlaybackPolicy.isEligible(video) {
+            let insertionIndex = min(currentIndex + 1, items.count)
+            items.insert(video, at: insertionIndex)
+            currentIndex = insertionIndex
+        }
+        isPresentationActive = true
+        preloadNeighbors()
+        loadMoreIfNeeded()
+    }
     /// Ends the portrait presentation: the page becomes a regular detail page and paging stops.
     func endPresentation() {
         guard isPresentationActive else { return }
