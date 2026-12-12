@@ -2379,10 +2379,29 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
         else { return nil }
         return PlayerPortraitFeedEntry(action: enter)
     }
+    /// Upright fullscreen covers the status bar, so the speed and buffering indicators at the top move below the
+    /// camera housing (Dynamic Island or notch) instead of sitting under it.
+    private func surfaceOverlayChromeState(
+        _ chromeState: BiliPlayerSurfaceChromeState, context: BiliPlayerViewRenderContext,
+        renderState: BiliPlayerViewRenderState
+    ) -> BiliPlayerSurfaceChromeState {
+        guard isPortraitFullscreen, !isLandscape,
+            let safeTop = UIApplication.shared.playbackDetailForegroundKeyWindow?.safeAreaInsets.top, safeTop > 0
+        else { return chromeState }
+        return surfaceChromeState(
+            context: context, renderState: renderState,
+            contentInsets: EdgeInsets(top: safeTop, leading: 0, bottom: 0, trailing: 0))
+    }
     private var portraitFeedUploaderAccessory: AnyView? {
         guard isPortraitFeedChromeActive else { return nil }
+        let detailViewModel = detailViewModel
         return AnyView(
-            PortraitFeedUploaderRow(store: detailViewModel.descriptionRenderStore, libraryStore: libraryStore))
+            PortraitFeedUploaderRow(
+                store: detailViewModel.descriptionRenderStore, interactionStore: detailViewModel.interactionRenderStore,
+                onFollow: {
+                    playbackControlsVisibility.cancelAutoHide()
+                    detailViewModel.followFromPortraitFeed()
+                }))
     }
     private var portraitFeedFullscreenToggleOverride: PlayerFullscreenToggleOverride? {
         guard portraitFeedShowsRotateControl else { return nil }
@@ -2474,7 +2493,9 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                             portraitFeedGestures: portraitFeedGestures
                         ).zIndex(1)
                         BiliPlayerSurfaceOverlayLayer(
-                            state: chromeState, speedBoostModel: renderContext.speedBoostModel,
+                            state: surfaceOverlayChromeState(
+                                chromeState, context: renderContext, renderState: renderState),
+                            speedBoostModel: renderContext.speedBoostModel,
                             seekPreviewModel: renderContext.seekPreviewModel, onUnlockSpeedBoost: speedActions.unlock
                         ).zIndex(2)
                         BiliPlayerControlsOverlayLayer(

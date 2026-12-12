@@ -60,47 +60,78 @@ struct PortraitFeedCollapseButton: View {
     }
 }
 
-/// Uploader row above the portrait player's progress bar: avatar and name, and the follower count, each
-/// switchable in the player settings. Display only, so swipes and taps reach the player underneath.
+/// Uploader and title above the portrait player's progress bar, as in the official client: avatar with a follow
+/// badge, name and follower count, then the title. Only the avatar takes taps (to follow); the rest lets swipes
+/// and taps reach the player underneath.
 struct PortraitFeedUploaderRow: View {
+    @Environment(\.appThemeTintColor) private var appTintColor
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: VideoDetailDescriptionRenderStore
-    @ObservedObject var libraryStore: LibraryStore
+    @ObservedObject var interactionStore: VideoDetailInteractionRenderStore
+    let onFollow: () -> Void
     var body: some View {
         let content = PortraitFeedUploaderRowContent(
-            owner: store.owner, fanCountText: store.fanCountText, showsUploader: libraryStore.portraitFeedShowsUploader,
-            showsFollowerCount: libraryStore.portraitFeedShowsFollowerCount)
+            owner: store.owner, fanCountText: store.fanCountText, title: store.titleText)
         if content.isVisible {
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 if let owner = content.uploader {
-                    PlaybackDetailOwnerAvatarImage(
-                        urlString: owner.face?.normalizedBiliURL(), side: 34, pixelSize: 102, showsShadow: true,
-                        showsBorder: true)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    if let owner = content.uploader {
-                        Text(owner.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    }
-                    if let followerText = content.followerText {
-                        Text(followerText).font(.caption.monospacedDigit()).opacity(0.82).lineLimit(1)
+                    HStack(spacing: 10) {
+                        avatar(owner)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(owner.name).font(.body.weight(.semibold)).lineLimit(1)
+                            if let followerText = content.followerText {
+                                Text(followerText).font(.footnote.monospacedDigit()).opacity(0.85).lineLimit(1)
+                            }
+                        }.allowsHitTesting(false)
                     }
                 }
-            }.biliLiquidGlassForeground(shadowOpacity: 0.45).allowsHitTesting(false)
-                .accessibilityElement(children: .combine).accessibilityIdentifier("ui.player.portraitFeed.uploader")
+                if let title = content.title {
+                    Text(title).font(.body).lineLimit(2).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true).allowsHitTesting(false)
+                }
+            }.biliLiquidGlassForeground(shadowOpacity: 0.45)
+                .animation(
+                    reduceMotion ? nil : .smooth(duration: 0.2), value: interactionStore.interactionState.isFollowing)
+                .accessibilityElement(children: .contain).accessibilityIdentifier("ui.player.portraitFeed.uploader")
+        }
+    }
+    @ViewBuilder private func avatar(_ owner: VideoOwner) -> some View {
+        let image = PlaybackDetailOwnerAvatarImage(
+            urlString: owner.face?.normalizedBiliURL(), side: PortraitFeedUploaderRowContent.avatarSide,
+            pixelSize: 120, showsShadow: true, showsBorder: true)
+        if interactionStore.interactionState.isFollowing {
+            image.frame(width: 44, height: 44).allowsHitTesting(false).accessibilityLabel(owner.name)
+                .accessibilityValue("已关注")
+        } else {
+            Button(action: onFollow) {
+                image.overlay(alignment: .bottomTrailing) {
+                    ZStack {
+                        Circle().fill(appTintColor)
+                        Image(systemName: "plus").font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
+                    }.frame(width: 17, height: 17).overlay { Circle().stroke(Color.black.opacity(0.35), lineWidth: 1) }
+                        .offset(x: 3, y: 3).transition(.scale.combined(with: .opacity)).accessibilityHidden(true)
+                }.frame(width: 44, height: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(interactionStore.isMutatingFollow)
+                .accessibilityLabel("关注 \(owner.name)").accessibilityIdentifier("ui.player.portraitFeed.follow")
         }
     }
 }
 
 /// What the uploader row shows. An unknown follower count ("粉丝 -", before the profile loads) is left out.
 nonisolated struct PortraitFeedUploaderRowContent: Equatable {
+    static let avatarSide: CGFloat = 40
     let uploader: VideoOwner?
     let followerText: String?
-    init(owner: VideoOwner?, fanCountText: String, showsUploader: Bool, showsFollowerCount: Bool) {
+    let title: String?
+    init(owner: VideoOwner?, fanCountText: String, title: String) {
         let hasName = owner.map { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty } ?? false
-        uploader = showsUploader && hasName ? owner : nil
+        uploader = hasName ? owner : nil
         let isKnown = !fanCountText.isEmpty && !fanCountText.hasSuffix("-")
-        followerText = showsFollowerCount && isKnown && owner != nil ? fanCountText : nil
+        followerText = isKnown && uploader != nil ? fanCountText : nil
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.title = trimmedTitle.isEmpty ? nil : trimmedTitle
     }
-    var isVisible: Bool { uploader != nil || followerText != nil }
+    var isVisible: Bool { uploader != nil || title != nil }
 }
 
 /// Right-side column of the portrait player: like, coin and favorite, below the lock button. Each button acts like

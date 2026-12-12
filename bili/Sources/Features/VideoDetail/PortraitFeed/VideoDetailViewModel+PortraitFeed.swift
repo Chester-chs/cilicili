@@ -81,6 +81,23 @@ extension VideoDetailViewModel {
             self.transientFeedbackToast = VideoDetailTransientToast(message: message)
         }
     }
+    /// Follow badge on the portrait player's avatar. It only follows; unfollowing stays on the detail page.
+    func followFromPortraitFeed() {
+        guard !isPlaybackInvalidatedForNavigation, !isMutatingFollow, !interactionState.isFollowing else { return }
+        guard sessionStore.isLoggedIn else {
+            transientFeedbackToast = VideoDetailTransientToast(message: "登录后才能关注")
+            return
+        }
+        let bvid = detail.bvid
+        Task { @MainActor [weak self] in
+            guard let self, self.detail.bvid == bvid else { return }
+            if await self.toggleFollow() {
+                Haptics.success()
+            } else if self.detail.bvid == bvid, let message = self.interactionMessage, !message.isEmpty {
+                self.transientFeedbackToast = VideoDetailTransientToast(message: message)
+            }
+        }
+    }
     /// Collapsing to the regular detail page: paging stops and the inline content skipped while swiping loads.
     func endPortraitFeedPresentation() {
         guard let portraitFeed, portraitFeed.isPresentationActive else { return }

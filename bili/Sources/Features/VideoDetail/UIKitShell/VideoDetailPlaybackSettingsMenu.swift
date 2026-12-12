@@ -1334,26 +1334,6 @@ struct SurfaceOnlyMoreControlsSheet: View {
                         style: .sheet
                     ).listRowInsets(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
                 }
-                if detailViewModel.isPortraitFeedPresentationActive {
-                    Section {
-                        Toggle(
-                            isOn: Binding(
-                                get: { libraryStore.portraitFeedShowsUploader },
-                                set: { libraryStore.setPortraitFeedShowsUploader($0) })
-                        ) {
-                            PlaybackSettingsRowLabel(title: "显示 UP 主头像和名字", systemImage: "person.crop.circle")
-                        }.accessibilityIdentifier("settings.portraitFeed.showsUploader")
-                        Toggle(
-                            isOn: Binding(
-                                get: { libraryStore.portraitFeedShowsFollowerCount },
-                                set: { libraryStore.setPortraitFeedShowsFollowerCount($0) })
-                        ) {
-                            PlaybackSettingsRowLabel(title: "显示粉丝数", systemImage: "person.2")
-                        }.accessibilityIdentifier("settings.portraitFeed.showsFollowerCount")
-                    } header: {
-                        Text("竖屏模式")
-                    }
-                }
                 Section {
                     if detailViewModel.isVideoListenModeEnabled {
                         if !detailViewModel.videoListenAudioVariants.isEmpty {
