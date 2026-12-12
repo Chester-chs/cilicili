@@ -30,8 +30,9 @@ nonisolated enum PortraitFeedChromePolicy {
         let lift = containerSize.height * (0.5 - landscapePictureCenterFraction)
         return max(0, min(lift, (containerSize.height - pictureHeight) / 2))
     }
-    /// Room for the top controls (collapse button row) below the status bar, kept free of danmaku.
-    static let danmakuBandTopChromeHeight: CGFloat = 48
+    /// Room for the top controls below the status bar (14 pt padding, a 38 pt button, a 6 pt gap), kept free of
+    /// danmaku.
+    static let danmakuBandTopChromeHeight: CGFloat = 58
     static let danmakuBandPictureGap: CGFloat = 6
     static let danmakuBandMinimumHeight: CGFloat = 28
     /// The band between the top controls and a landscape picture, where the portrait player runs danmaku so it
