@@ -1203,6 +1203,7 @@ nonisolated enum CommentReplyPreviewContainerMetrics {
 
 struct CommentReplyPreviewContainer<Content: View>: View {
     @Environment(\.appThemeTintColor) private var appTintColor
+    @Environment(\.portraitCommentReadingSurface) private var readingSurface
     let replyCount: Int
     let isUpReplied, showsPreview, showsReplyCountAction: Bool
     let showReplies: (() -> Void)?
@@ -1231,7 +1232,7 @@ struct CommentReplyPreviewContainer<Content: View>: View {
         .padding(.horizontal, CommentReplyPreviewContainerMetrics.horizontalPadding)
         .padding(.top, showsPreview ? CommentReplyPreviewContainerMetrics.verticalPadding : 2)
         .padding(.bottom, showsReplyCountAction ? 3 : CommentReplyPreviewContainerMetrics.verticalPadding)
-        .background(Color(uiColor: .secondarySystemFill).opacity(0.62), in: shape)
+        .background(Color(uiColor: .secondarySystemFill).opacity(readingSurface ? 1 : 0.62), in: shape)
         .contentShape(shape)
     }
     @ViewBuilder private var replyCountAction: some View {
@@ -2497,6 +2498,55 @@ enum CommentSheetPresentationPolicy {
     }
 }
 
+enum PortraitCommentReadability {
+    static func tintOpacity(dark: Bool, reduceTransparency: Bool, increasedContrast: Bool) -> Double {
+        if reduceTransparency || increasedContrast { return 1 }
+        return dark ? 0.84 : 0.78
+    }
+
+    static func currentDetent(
+        _ selection: PresentationDetent, in detents: Set<PresentationDetent>, initial: PresentationDetent
+    ) -> PresentationDetent {
+        detents.contains(selection) ? selection : initial
+    }
+
+    static func hidesControls(enabled: Bool, inPortraitFeed: Bool, commentsPresented: Bool) -> Bool {
+        enabled && inPortraitFeed && commentsPresented
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var portraitCommentReadingSurface = false
+}
+
+/// Adapt the separate backdrop tint and rim of bilalgursen/liquid-glass's GlassCard.
+/// UIKit draws the live glass and its rim. Only the scrolling text area gets a stationary tint.
+struct PortraitCommentReadingBackground: View {
+    @Environment(\.portraitCommentReadingSurface) private var enabled
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if enabled {
+            let opacity = PortraitCommentReadability.tintOpacity(
+                dark: scheme == .dark, reduceTransparency: reduceTransparency, increasedContrast: contrast == .increased)
+            let base = Color(uiColor: .systemBackground)
+            LinearGradient(
+                stops: [
+                    .init(color: base.opacity(opacity == 1 ? 1 : opacity * 0.8), location: 0),
+                    .init(color: base.opacity(opacity), location: 0.08),
+                    .init(color: base.opacity(opacity), location: 1)
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            .ignoresSafeArea(.container, edges: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 private struct CommentSheetPresentation: ViewModifier {
     @Environment(\.colorScheme) private var inheritedColorScheme
     @Environment(\.appContentColorScheme) private var appContentColorScheme
@@ -2510,6 +2560,7 @@ private struct CommentSheetPresentation: ViewModifier {
     @Environment(\.usesSplitCommentsTopBarChrome) private var usesSplitCommentsTopBarChrome
     @State private var selectedDetent: PresentationDetent = .medium
     let sheetLevel: CommentSheetLevel
+    let enhancesPortraitReading: Bool
     let onDismiss: () -> Void
     let onRefresh: () -> Void
     func body(content: Content) -> some View {
@@ -2527,7 +2578,8 @@ private struct CommentSheetPresentation: ViewModifier {
                 limitsMaxHeight: CommentInteractionSettings.defaultLimitsSheetMaxHeight,
                 verticalSizeClass: verticalSizeClass)
         if splitSheetDismiss != nil || managedDetents {
-            content.softTopScrollEdgeContainer().nativeBottomScrollEdgeBlur(isEnabled: false)
+            content.environment(\.portraitCommentReadingSurface, enhancesPortraitReading)
+                .softTopScrollEdgeContainer().nativeBottomScrollEdgeBlur(isEnabled: false)
                 .appSynchronizedSheetAppearance(colorScheme: contentColorScheme).environment(
                     \.commentSheetToolbarConfiguration,
                     CommentSheetToolbarConfiguration(onDismiss: onDismiss, onRefresh: onRefresh))
@@ -2541,7 +2593,8 @@ private struct CommentSheetPresentation: ViewModifier {
                 get: { stackedSpec.detents.contains(selectedDetent) ? selectedDetent : stackedSpec.initialDetent },
                 set: { selectedDetent = $0 }
             )
-            content.softTopScrollEdgeContainer().nativeBottomScrollEdgeBlur(isEnabled: false)
+            content.environment(\.portraitCommentReadingSurface, enhancesPortraitReading)
+                .softTopScrollEdgeContainer().nativeBottomScrollEdgeBlur(isEnabled: false)
                 .appSynchronizedSheetAppearance(colorScheme: contentColorScheme)
                 .presentationDetents(stackedSpec.detents, selection: selectionBinding)
                 .presentationContentInteraction(.scrolls)
@@ -2560,7 +2613,7 @@ private struct CommentSheetPresentation: ViewModifier {
                 .commentSheetHeightDetents(
                     limitsHeight: shouldLimitHeight, videoDetailMaxHeight: resolvedVideoDetailMaxHeight,
                     portraitVideoMaxFraction: portraitVideoMaxFraction,
-                    sheetLevel: sheetLevel, selectedDetent: $selectedDetent
+                    sheetLevel: sheetLevel, selectedDetent: $selectedDetent, enhancesPortraitReading: enhancesPortraitReading
                 ).presentationDragIndicator(.visible).appFullWidthSheetPresentation().environment(
                     \.commentSheetToolbarConfiguration,
                     CommentSheetToolbarConfiguration(onDismiss: onDismiss, onRefresh: onRefresh))
@@ -2641,7 +2694,8 @@ extension View {
                     }
             }.softTopScrollEdgeContainer().appNativeNonVideoSheetSizing(
                 kind: .detailContent, wideSizing: .page
-            ).accessibilityIdentifier("comment.profile.sheet")
+            ).environment(\.portraitCommentReadingSurface, false)
+                .accessibilityIdentifier("comment.profile.sheet")
         }
     }
     @ViewBuilder func commentCopyContextMenu(text: String?, title: String) -> some View {
@@ -2692,21 +2746,39 @@ extension View {
     }
     @ViewBuilder fileprivate func commentSheetHeightDetents(
         limitsHeight: Bool, videoDetailMaxHeight: CGFloat?, portraitVideoMaxFraction: CGFloat? = nil,
-        sheetLevel: CommentSheetLevel, selectedDetent: Binding<PresentationDetent>
+        sheetLevel: CommentSheetLevel, selectedDetent: Binding<PresentationDetent>, enhancesPortraitReading: Bool
     ) -> some View {
         let policy = CommentSheetPresentationPolicy.detents(
             limitsMaxHeight: limitsHeight, verticalSizeClass: limitsHeight ? .regular : .compact,
             videoDetailMaxHeight: videoDetailMaxHeight, sheetLevel: sheetLevel,
             portraitVideoMaxFraction: portraitVideoMaxFraction)
-        if limitsHeight || portraitVideoMaxFraction != nil {
-            self.presentationDetents(policy.detents).presentationContentInteraction(.scrolls)
+        if enhancesPortraitReading {
+            // The primary list and the replies sheet each have their own detents. The default .medium
+            // is not valid for a fractional sheet. Keep the existing scroll interaction in both states.
+            let selection = Binding<PresentationDetent>(
+                get: {
+                    PortraitCommentReadability.currentDetent(
+                        selectedDetent.wrappedValue, in: policy.detents, initial: policy.initial)
+                },
+                set: { selectedDetent.wrappedValue = $0 })
+            self.environment(\.portraitCommentReadingSurface, selection.wrappedValue != .large)
+                .presentationDetents(policy.detents, selection: selection)
+                .presentationContentInteraction(limitsHeight || portraitVideoMaxFraction != nil ? .scrolls : .resizes)
+        } else if limitsHeight || portraitVideoMaxFraction != nil {
+            self.environment(\.portraitCommentReadingSurface, false)
+                .presentationDetents(policy.detents).presentationContentInteraction(.scrolls)
         } else {
-            self.presentationDetents(policy.detents, selection: selectedDetent).presentationContentInteraction(.resizes)
+            self.environment(\.portraitCommentReadingSurface, false)
+                .presentationDetents(policy.detents, selection: selectedDetent).presentationContentInteraction(.resizes)
         }
     }
     func commentSheetPresentation(
-        level: CommentSheetLevel = .primary, onDismiss: @escaping () -> Void = {}, onRefresh: @escaping () -> Void = {}
-    ) -> some View { modifier(CommentSheetPresentation(sheetLevel: level, onDismiss: onDismiss, onRefresh: onRefresh)) }
+        level: CommentSheetLevel = .primary, enhancesPortraitReading: Bool = false,
+        onDismiss: @escaping () -> Void = {}, onRefresh: @escaping () -> Void = {}
+    ) -> some View {
+        modifier(CommentSheetPresentation(
+            sheetLevel: level, enhancesPortraitReading: enhancesPortraitReading, onDismiss: onDismiss, onRefresh: onRefresh))
+    }
     func videoDetailBelowPlayerSheetDetents(fallback: Set<PresentationDetent> = [.medium, .large]) -> some View {
         modifier(VideoDetailBelowPlayerSheetDetentsModifier(fallback: fallback))
     }

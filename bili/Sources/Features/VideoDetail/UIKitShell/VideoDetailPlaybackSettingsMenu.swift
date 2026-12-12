@@ -1370,6 +1370,13 @@ struct SurfaceOnlyMoreControlsSheet: View {
                                 PlaybackSettingsRowLabel(
                                     title: "竖屏控件常驻", subtitle: "关闭后轻点画面可短暂显示控件", systemImage: "pin")
                             }.accessibilityIdentifier("ui.player.portraitFeed.controlsPinned")
+                            Toggle(isOn: Binding(
+                                get: { libraryStore.portraitCommentReadabilityEnabled },
+                                set: { libraryStore.setPortraitCommentReadabilityEnabled($0) }
+                            )) {
+                                PlaybackSettingsRowLabel(
+                                    title: "评论区阅读增强", subtitle: "降低评论背景透明度，保留玻璃质感", systemImage: "book")
+                            }.accessibilityIdentifier("ui.player.portraitFeed.commentReadability")
                         }
                     }
                 }
