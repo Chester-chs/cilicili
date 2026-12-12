@@ -19,6 +19,38 @@ struct PortraitFeedCollapseButton: View {
     }
 }
 
+/// Like button of the portrait player's control row; behaves like the detail page's like button.
+struct PortraitFeedLikeButton: View {
+    @Environment(\.playerNativeControlMetrics) private var metrics
+    @Environment(\.appThemeTintColor) private var appTintColor
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var store: VideoDetailInteractionRenderStore
+    let action: () -> Void
+    var body: some View {
+        let isLiked = store.interactionState.isLiked
+        let icon = Image(systemName: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+            .font(.system(size: metrics.iconSize, weight: .semibold))
+            .frame(width: metrics.controlHeight, height: metrics.controlHeight)
+        Button {
+            Haptics.light()
+            action()
+        } label: {
+            if isLiked {
+                if reduceMotion {
+                    icon.foregroundStyle(appTintColor)
+                } else {
+                    icon.foregroundStyle(appTintColor).contentTransition(.symbolEffect(.replace))
+                }
+            } else if reduceMotion {
+                icon
+            } else {
+                icon.contentTransition(.symbolEffect(.replace))
+            }
+        }.disabled(store.isMutatingLike).biliPlayerCompactGlassCircle(metrics: metrics)
+            .accessibilityLabel(isLiked ? "取消点赞" : "点赞").accessibilityIdentifier("ui.player.portraitFeed.like")
+    }
+}
+
 /// Shown while the detail page is being built, so a portrait-player route never flashes the detail skeleton.
 struct PortraitFeedInitialContent: View {
     let video: VideoItem

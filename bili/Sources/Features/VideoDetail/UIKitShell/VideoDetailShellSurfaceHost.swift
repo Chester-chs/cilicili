@@ -2865,10 +2865,13 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
         }
     }
     private var trailingDanmakuAndMoreControlsAccessory: some View {
-        VideoDetailTrailingDanmakuAndMoreControlsGroup(
+        let detailViewModel = detailViewModel
+        return VideoDetailTrailingDanmakuAndMoreControlsGroup(
             usesFullscreenStatusChrome: usesFullscreenStatusChrome, onOpenDanmakuComposer: onOpenDanmakuComposer,
             onMorePressBegan: handleMorePressBegan, onMorePressEnded: handleMorePressEnded,
-            onMoreAction: presentMoreControls)
+            onMoreAction: presentMoreControls,
+            portraitFeedLikeStore: isPortraitFeedChromeActive ? detailViewModel.interactionRenderStore : nil,
+            onPortraitFeedLike: { detailViewModel.togglePortraitFeedLike() })
     }
     private var subtitleControlAvailabilityPublisher: AnyPublisher<Bool, Never> {
         let store = detailViewModel.subtitleRenderStore
@@ -3374,7 +3377,20 @@ private struct VideoDetailTrailingDanmakuAndMoreControlsGroup: View {
     let onMorePressBegan: () -> Void
     let onMorePressEnded: () -> Void
     let onMoreAction: () -> Void
+    /// The portrait player adds a like button in front of the danmaku and settings controls (Issue #78).
+    var portraitFeedLikeStore: VideoDetailInteractionRenderStore? = nil
+    var onPortraitFeedLike: () -> Void = {}
     var body: some View {
+        if let portraitFeedLikeStore {
+            HStack(spacing: metrics.controlSpacing) {
+                PortraitFeedLikeButton(store: portraitFeedLikeStore, action: onPortraitFeedLike)
+                danmakuAndMoreControls
+            }
+        } else {
+            danmakuAndMoreControls
+        }
+    }
+    @ViewBuilder private var danmakuAndMoreControls: some View {
         if usesFullscreenStatusChrome {
             HStack(spacing: 4) {
                 SurfaceOnlyUIKitSendDanmakuButton(metrics: metrics, action: onOpenDanmakuComposer).frame(

@@ -55,6 +55,24 @@ extension VideoDetailViewModel {
         guard canResumePortraitFeedPresentation, let portraitFeed else { return }
         portraitFeed.resumePresentation(showing: detail)
     }
+    /// Like button of the portrait player: same toggle as the detail page, with feedback shown as a toast because
+    /// the detail page's interaction message is hidden there.
+    func togglePortraitFeedLike() {
+        guard !isPlaybackInvalidatedForNavigation, !isMutatingLike, !isMutatingInteraction else { return }
+        guard sessionStore.isLoggedIn else {
+            transientFeedbackToast = VideoDetailTransientToast(message: "登录后才能点赞")
+            return
+        }
+        let bvid = detail.bvid
+        Task { @MainActor [weak self] in
+            guard let self, self.detail.bvid == bvid else { return }
+            let succeeded = await self.toggleLike()
+            guard !succeeded, self.detail.bvid == bvid, let message = self.interactionMessage, !message.isEmpty else {
+                return
+            }
+            self.transientFeedbackToast = VideoDetailTransientToast(message: message)
+        }
+    }
     /// Collapsing to the regular detail page: paging stops and the inline content skipped while swiping loads.
     func endPortraitFeedPresentation() {
         guard let portraitFeed, portraitFeed.isPresentationActive else { return }
