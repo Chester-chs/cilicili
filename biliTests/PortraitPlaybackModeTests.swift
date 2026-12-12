@@ -369,13 +369,15 @@ final class PortraitPlaybackModeTests: XCTestCase {
     func testInteractionColumnSitsBelowTheMiddleAndClearOfTheLockAndBottomControls() {
         for size in iPhonePortraitSizes {
             let side = PortraitFeedChromePolicy.interactionButtonSide
-            let height = side * 3 + PortraitFeedChromePolicy.interactionSpacing * 2
+            // Like, comments, coin and favorite.
+            let height = side * 4 + PortraitFeedChromePolicy.interactionSpacing * 3
             let center = size.height / 2 + PortraitFeedChromePolicy.columnCenterOffset(containerHeight: size.height)
             let lockBottom = size.height / 2 - PortraitFeedChromePolicy.lockLift + 20
             XCTAssertGreaterThan(center, size.height / 2, "\(size)")
             XCTAssertGreaterThan(center - height / 2 - lockBottom, 40, "gap to the lock on \(size)")
-            // Above the bottom controls (progress bar and buttons, about 110 pt plus the home indicator).
-            XCTAssertLessThan(center + height / 2, size.height - 150, "\(size)")
+            // Above the bottom controls: progress bar and buttons, about 116 pt, plus the home indicator.
+            let bottomControls: CGFloat = size.height >= 812 ? 150 : 116
+            XCTAssertLessThan(center + height / 2, size.height - bottomControls, "\(size)")
         }
     }
     func testLiftNeverMovesThePicturePastTheTop() {

@@ -156,12 +156,14 @@ nonisolated struct PortraitFeedUploaderRowContent: Equatable {
     var isVisible: Bool { uploader != nil || title != nil || notice != nil }
 }
 
-/// Right-side column of the portrait player: like, coin and favorite, below the lock button. Each button acts like
+/// Right-side column of the portrait player: like, comments, coin and favorite, below the lock button. Each
+/// button acts like
 /// its counterpart on the detail page.
 struct PortraitFeedInteractionColumn: View {
     @Environment(\.playerNativeControlMetrics) private var metrics
     @ObservedObject var store: VideoDetailInteractionRenderStore
     let onLike: () -> Void
+    let onComment: () -> Void
     let onCoin: () -> Void
     let onFavorite: () -> Void
     var body: some View {
@@ -173,6 +175,9 @@ struct PortraitFeedInteractionColumn: View {
                     accessibilityLabel: state.isLiked ? "取消点赞" : "点赞",
                     accessibilityIdentifier: "ui.player.portraitFeed.like", isDisabled: store.isMutatingLike,
                     action: onLike)
+                PortraitFeedInteractionButton(
+                    systemName: "ellipsis.bubble", isActive: false, accessibilityLabel: "评论",
+                    accessibilityIdentifier: "ui.player.portraitFeed.comments", isDisabled: false, action: onComment)
                 PortraitFeedInteractionButton(
                     systemName: state.isCoined ? BiliCoinSymbol.filled : BiliCoinSymbol.outline,
                     isActive: state.isCoined, accessibilityLabel: state.isCoined ? "已投币" : "投币",

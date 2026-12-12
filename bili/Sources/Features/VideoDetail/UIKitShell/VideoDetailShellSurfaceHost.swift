@@ -2358,6 +2358,7 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
         return PortraitFeedInteractionColumn(
             store: detailViewModel.interactionRenderStore,
             onLike: { detailViewModel.togglePortraitFeedLike() },
+            onComment: { actions?.showComments() },
             onCoin: {
                 playbackControlsVisibility.cancelAutoHide()
                 actions?.showCoinPicker()
