@@ -946,6 +946,18 @@ struct VideoDetailViewPresentationState {
     ) -> VideoDetailContentTab { initialCommentAnchor != nil ? .comments : (explicitTab ?? defaultTab) }
 }
 
+private struct PortraitCommentsModifier: ViewModifier {
+    @ObservedObject var presentation: PortraitCommentPresentation
+    let viewModel: VideoDetailViewModel
+
+    func body(content: Content) -> some View {
+        content.appFullWidthCommentSheet(item: $presentation.subject) { subject in
+            DynamicCommentsSheet(subject: subject, api: viewModel.api, video: viewModel)
+                .environment(\.commentTimestampJumpContext, viewModel.commentTimestampJumpContext)
+        }
+    }
+}
+
 private struct VideoDetailViewContentResolver: View {
     @EnvironmentObject private var dependencies: AppDependencies
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -972,8 +984,6 @@ private struct VideoDetailViewContentResolver: View {
     @State private var danmakuBlockedAlertMessage: String?
     @State private var danmakuToastMessage: String?
     @State private var danmakuToastTask: Task<Void, Never>?
-    /// The portrait player's comment sheet (Issue #78).
-    @State private var portraitCommentsSubject: CommentsSheetSubject?
     @StateObject private var commentComposerDrafts = RichCommentDraftStore()
     @StateObject private var splitColumnOverlay = VideoDetailSplitColumnOverlayController()
     var body: some View {
@@ -994,11 +1004,9 @@ private struct VideoDetailViewContentResolver: View {
             of: danmakuComposerRequestID
         ) { _, _ in openDanmakuComposer() }.onReceive(
             viewModel.$transientFeedbackToast.removeDuplicates()
-        ) { toast in if let toast { showDanmakuToast(toast.message) } }.onReceive(
-            viewModel.$portraitFeedCommentsSubject.compactMap { $0 }
-        ) { portraitCommentsSubject = $0 }.appFullWidthCommentSheet(item: $portraitCommentsSubject) { subject in
-            DynamicCommentsSheet(subject: subject, api: dependencies.api)
-        }.overlay(alignment: .top) {
+        ) { toast in if let toast { showDanmakuToast(toast.message) } }.modifier(
+            PortraitCommentsModifier(presentation: viewModel.portraitComments, viewModel: viewModel)
+        ).overlay(alignment: .top) {
             if let danmakuToastMessage {
                 Text(danmakuToastMessage)
                     .font(.footnote.weight(.medium))

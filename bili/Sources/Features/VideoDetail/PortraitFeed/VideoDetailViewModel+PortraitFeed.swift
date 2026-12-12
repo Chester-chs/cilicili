@@ -15,11 +15,13 @@ extension VideoDetailViewModel {
         playbackCompletionTask?.cancel()
         playbackCompletionTask = nil
         playbackCompletionTaskToken = nil
+        cancelSupplementalWork()
+        cancelRelatedLoadingTask()
         isAwaitingInitialManualPlayback = !libraryStore.videoDetailAutoplayEnabled
         isAwaitingRelatedVideoReturnPlayback = false
         pendingAutomaticPlaybackIntent = nil
         if playbackOptions.recordsPlaybackHistory { libraryStore.recordSessionWatchedVideo(bvid: video.bvid) }
-        let targetCID = video.cid ?? video.pages?.first?.cid
+        let targetCID = Self.portraitPlaybackCID(for: video)
         applySwitchedVideoContent(
             video, targetCID: targetCID, didResolveResume: !playbackOptions.resumesPlaybackHistory,
             reloadsInlineContent: false, setsLoadedState: true)
@@ -30,20 +32,67 @@ extension VideoDetailViewModel {
             startPagePlayURLLoadTask { vm, token in
                 vm.pageLoadingToken == token && vm.detail.bvid == switchedBVID && vm.selectedCID == targetCID
             }
-        }
-        Task(priority: .userInitiated) { [weak self] in
-            guard let self, self.detail.bvid == switchedBVID else { return }
-            await self.refreshDetailMetadata()
-            guard targetCID == nil, !self.isPlaybackInvalidatedForNavigation, self.detail.bvid == switchedBVID,
-                let resolvedCID = self.selectedCID
-            else { return }
-            self.startPagePlayURLLoadTask { vm, token in
-                vm.pageLoadingToken == token && vm.detail.bvid == switchedBVID && vm.selectedCID == resolvedCID
-            }
+            trackBackgroundTask(Task(priority: .utility) { [weak self] in
+                guard let self, self.isCurrentVideoContext(bvid: switchedBVID) else { return }
+                if self.libraryStore.videoDetailAutoplayEnabled {
+                    _ = await self.waitForPlaybackStartupRelease(acceptsFailure: true)
+                }
+                guard self.isCurrentVideoContext(bvid: switchedBVID) else { return }
+                await self.refreshDetailMetadata()
+            })
+        } else {
+            playURLState = .loading
+            trackBackgroundTask(Task(priority: .userInitiated) { [weak self] in
+                await self?.resolvePortraitFeedPlayback(for: switchedBVID)
+            })
         }
         PlayerMetricsLog.record(
             .playbackRecovery, metricsID: video.bvid, title: video.title,
             message: "portraitFeed action=switch target=\(video.bvid)")
+    }
+    nonisolated static func portraitPlaybackCID(for video: VideoItem) -> Int? {
+        if let cid = video.cid, cid > 0 { return cid }
+        return video.pages?.first(where: { $0.cid > 0 })?.cid
+    }
+    /// Resolve missing playback metadata separately. A profile or interaction request must never block the stream.
+    private func resolvePortraitFeedPlayback(for bvid: String) async {
+        guard isCurrentVideoContext(bvid: bvid), !isPlaybackTerminatedForNavigation else { return }
+        do {
+            let resolved = try await fetchFullDetail(identity: detailLoadIdentity, priority: .userInitiated)
+            guard isCurrentVideoContext(bvid: bvid), !isPlaybackTerminatedForNavigation else { return }
+            guard let cid = Self.portraitPlaybackCID(for: resolved) else {
+                playURLState = .failed("没有找到视频 CID，无法请求播放地址")
+                return
+            }
+            detail = detail.mergingFilledValues(from: resolved)
+            selectedCID = cid
+            hasResolvedDetailMetadata = true
+            state = .loaded
+            syncCommentsRenderStore()
+            beginCloudHistoryResumeFetchIfNeeded()
+            scheduleUploaderAndInteractionLoadIfNeeded()
+            await loadPlayURL()
+        } catch {
+            guard isCurrentVideoContext(bvid: bvid), !isPlaybackTerminatedForNavigation else { return }
+            playURLState = .failed(error.localizedDescription)
+        }
+    }
+    func retryPortraitFeedPlayback() async {
+        guard allowsPortraitFeedPaging, !playURLState.isLoading else { return }
+        let bvid = detail.bvid
+        state = .loaded
+        playURLState = .loading
+        let retry = Task(priority: .userInitiated) { [weak self] in
+            guard let self, self.isCurrentVideoContext(bvid: bvid) else { return }
+            if let cid = self.selectedCID, cid > 0 {
+                await self.retryPlayURL()
+            } else {
+                await self.resolvePortraitFeedPlayback(for: bvid)
+            }
+            if self.isCurrentVideoContext(bvid: bvid) { self.portraitFeed?.preloadNeighbors() }
+        }
+        trackBackgroundTask(retry)
+        await retry.value
     }
     /// The detail player's 竖屏 button applies: a regular video, shown as a regular detail page.
     var canEnterPortraitFeedPresentation: Bool {
@@ -84,8 +133,12 @@ extension VideoDetailViewModel {
     /// The portrait player's comment button: the video's comments in a sheet over the playing video, the same sheet
     /// dynamic posts use.
     func showPortraitFeedComments() {
-        guard !isPlaybackInvalidatedForNavigation, let target = commentTarget else { return }
-        portraitFeedCommentsSubject = CommentsSheetSubject(
+        guard !isPlaybackInvalidatedForNavigation else { return }
+        guard let aid = detail.aid, aid > 0, let target = commentTarget else {
+            transientFeedbackToast = VideoDetailTransientToast(message: "评论信息加载中，请稍后再试")
+            return
+        }
+        portraitComments.subject = CommentsSheetSubject(
             id: "video:\(target.oid):\(target.type)", commentOID: target.oid, commentType: target.type,
             replyCount: detail.stat?.reply, ownerMID: detail.owner?.mid, ownerName: detail.owner?.name,
             ownerFace: detail.owner?.face, referer: "https://www.bilibili.com/video/\(detail.bvid)")
@@ -99,7 +152,9 @@ extension VideoDetailViewModel {
         }
         let bvid = detail.bvid
         Task { @MainActor [weak self] in
-            guard let self, self.detail.bvid == bvid else { return }
+            guard let self, self.isCurrentVideoContext(bvid: bvid), !self.isMutatingInteraction,
+                !self.interactionState.isFollowing, self.sessionStore.isLoggedIn
+            else { return }
             if await self.toggleFollow() {
                 Haptics.success()
             } else if self.detail.bvid == bvid, let message = self.interactionMessage, !message.isEmpty {

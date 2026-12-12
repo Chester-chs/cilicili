@@ -150,6 +150,16 @@ extension UIApplication {
     deinit { cleanupPlayback?() }
 }
 
+/// The sheet and playback chrome observe the same selection without subscribing to every player update.
+@MainActor final class PortraitCommentPresentation: ObservableObject {
+    @Published var subject: CommentsSheetSubject?
+
+    func matches(_ candidate: CommentsSheetSubject, target: VideoDetailCommentTarget?) -> Bool {
+        guard let target, subject?.id == candidate.id else { return false }
+        return candidate.commentOID == target.oid && candidate.commentType == target.type
+    }
+}
+
 @MainActor final class VideoDetailViewModel: ObservableObject {
     static let danmakuSegmentDuration: TimeInterval = 6 * 60
     static let relatedRecommendationsLimit = 6
@@ -165,6 +175,14 @@ extension UIApplication {
     static let renderStoreSyncCoalescingDelayNanoseconds: UInt64 = 16_000_000
     @Published var detail: VideoItem {
         didSet {
+            if oldValue.bvid != detail.bvid {
+                portraitFeed?.synchronizeCurrentVideo(detail)
+            }
+            if let subject = portraitComments.subject,
+                oldValue.bvid != detail.bvid || !portraitComments.matches(subject, target: commentTarget)
+            {
+                portraitComments.subject = nil
+            }
             refreshDetailDisplayMetrics()
             scheduleRenderStoreSync([.description, .playback, .networkDiagnostics, .danmaku])
         }
@@ -190,7 +208,12 @@ extension UIApplication {
     var uploaderFanCountText = "粉丝 -" { didSet { scheduleRenderStoreSync(.description) } }
     var didRecordDetailLoadedEvent = false
     var hasResolvedDetailMetadata = false { didSet { scheduleRenderStoreSync(.description) } }
-    var related: [VideoItem] = [] { didSet { relatedRenderStore.updateRelated(related) } }
+    var related: [VideoItem] = [] {
+        didSet {
+            relatedRenderStore.updateRelated(related)
+            portraitFeed?.appendRelatedVideosIfNeeded(related, for: detail.bvid)
+        }
+    }
     var relatedState: LoadingState = .idle { didSet { relatedRenderStore.updateState(relatedState) } }
     var lastRelatedLoadTimedOut = false { didSet { relatedRenderStore.updateTimedOut(lastRelatedLoadTimedOut) } }
     var relatedLoadingTask, relatedRefreshTask, relatedPreloadTask, relatedArtworkPrefetchTask: Task<Void, Never>?
@@ -305,7 +328,7 @@ extension UIApplication {
     }
     @Published var transientFeedbackToast: VideoDetailTransientToast?
     /// Set by the portrait player's comment button; the detail page presents the comment sheet for it (Issue #78).
-    @Published var portraitFeedCommentsSubject: CommentsSheetSubject?
+    let portraitComments = PortraitCommentPresentation()
     var danmakuItems: [DanmakuItem] = []
     var danmakuItemsRevision = 0
     var danmakuMaskInfo: VideoPlayerDanmakuMaskInfo?

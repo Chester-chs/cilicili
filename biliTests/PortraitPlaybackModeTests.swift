@@ -232,6 +232,44 @@ final class PortraitPlaybackModeTests: XCTestCase {
 
     // MARK: - Session pagination
 
+    @MainActor func testAutoplayKeepsCurrentVideoAndBothNeighborsInSync() {
+        let session = PortraitFeedSession(
+            startVideo: video("A"), candidates: [video("B"), video("C")], source: nil)
+        session.synchronizeCurrentVideo(video("B"))
+        XCTAssertEqual(session.neighbor(.previous)?.bvid, "A")
+        XCTAssertEqual(session.currentVideo?.bvid, "B")
+        XCTAssertEqual(session.neighbor(.next)?.bvid, "C")
+        session.synchronizeCurrentVideo(video("X"))
+        session.synchronizeCurrentVideo(video("X", cid: 42))
+        XCTAssertEqual(session.items.map(\.bvid), ["A", "B", "X", "C"])
+        XCTAssertEqual(session.currentVideo?.bvid, "X")
+        session.endPresentation()
+        session.synchronizeCurrentVideo(video("C"))
+        XCTAssertEqual(session.currentVideo?.bvid, "X")
+        session.resumePresentation(showing: video("C"))
+        XCTAssertEqual(session.neighbor(.previous)?.bvid, "X")
+    }
+    @MainActor func testDelayedRelatedListOnlyFillsItsOwnEmptyDetailSession() {
+        let session = PortraitFeedSession(startVideo: video("A"), candidates: [], source: nil)
+        session.appendRelatedVideosIfNeeded([video("X")], for: "other")
+        XCTAssertNil(session.neighbor(.next))
+        session.appendRelatedVideosIfNeeded(
+            [video("A"), video("B"), video("B"), video("PGC", pgcEpisodeID: 2)], for: "A")
+        session.appendRelatedVideosIfNeeded([video("C")], for: "A")
+        XCTAssertEqual(session.items.map(\.bvid), ["A", "B"])
+        let source = FakePortraitFeedSource(videos: [video("A")])
+        let home = PortraitFeedSession(startVideo: video("A"), candidates: source.portraitFeedVideos, source: source)
+        home.appendRelatedVideosIfNeeded([video("X")], for: "A")
+        XCTAssertNil(home.neighbor(.next))
+    }
+    func testPortraitPlaybackCIDSkipsInvalidCandidates() {
+        let pages = [page(cid: 0, width: 10, height: 20), page(cid: 42, width: 10, height: 20)]
+        XCTAssertEqual(VideoDetailViewModel.portraitPlaybackCID(for: video("A", cid: 5, pages: pages)), 5)
+        XCTAssertEqual(VideoDetailViewModel.portraitPlaybackCID(for: video("A", cid: 0, pages: pages)), 42)
+        XCTAssertNil(VideoDetailViewModel.portraitPlaybackCID(for: video("A", cid: -1)))
+        XCTAssertNil(VideoDetailViewModel.portraitPlaybackCID(for: video("A")))
+    }
+
     @MainActor func testSessionMergesSourcePagesWithoutMovingCurrentVideo() async {
         let source = FakePortraitFeedSource(videos: [video("A"), video("B"), video("C")])
         source.nextPage = [video("D"), video("E")]

@@ -169,8 +169,7 @@ nonisolated struct PortraitFeedUploaderRowContent: Equatable {
     var isVisible: Bool { uploader != nil || title != nil || notice != nil }
 }
 
-/// Right-side column of the portrait player: like, comments, coin and favorite, below the lock button. Each
-/// button acts like its counterpart on the detail page.
+/// Right-side column of the portrait player. Each button uses its detail-page action.
 struct PortraitFeedInteractionColumn: View {
     @Environment(\.playerNativeControlMetrics) private var metrics
     @ObservedObject var store: VideoDetailInteractionRenderStore

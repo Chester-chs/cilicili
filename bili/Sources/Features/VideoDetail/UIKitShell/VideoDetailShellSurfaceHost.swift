@@ -2321,6 +2321,7 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
     @State private var isVideoListenQueuePresented = false
     @State private var isQualitySelectionPresented = false
     @State private var isPortraitCastPresented = false
+    @State private var isPortraitCommentsPresented = false
     @State private var pendingPortraitCastAfterFullscreenExit = false
     @State private var pendingPortraitCastTask: Task<Void, Never>?
     @State private var hasSelectableSubtitleTracks = false
@@ -2351,17 +2352,14 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
             onPagingEnded: { session.endPagingGesture(translationY: $0, velocityY: $1, cancelled: $2) },
             onAccessibilityPage: { session.page($0) })
     }
-    /// Like, coin and favorite in a right-side column below the lock button, as in the official portrait player.
+    /// Like, comments, coin and favorite in the portrait player's right-side column.
     private var portraitFeedInteractionColumn: some View {
         let detailViewModel = detailViewModel
         let actions = detailViewModel.portraitFeedDetailActions
         return PortraitFeedInteractionColumn(
             store: detailViewModel.interactionRenderStore,
             onLike: { detailViewModel.togglePortraitFeedLike() },
-            onComment: {
-                playbackControlsVisibility.cancelAutoHide()
-                detailViewModel.showPortraitFeedComments()
-            },
+            onComment: { detailViewModel.showPortraitFeedComments() },
             onCoin: {
                 playbackControlsVisibility.cancelAutoHide()
                 actions?.showCoinPicker()
@@ -2619,6 +2617,8 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
         }.onReceive(viewModel.$isFullscreenScreenLocked.removeDuplicates()) { locked in
             if isScreenLocked != locked { isScreenLocked = locked }
             if !locked { screenLockModel.reset() }
+        }.onReceive(detailViewModel.portraitComments.$subject.map { $0 != nil }.removeDuplicates()) { isShowing in
+            if isPortraitCommentsPresented != isShowing { isPortraitCommentsPresented = isShowing }
         }.onReceive(detailViewModel.$isShowingQualitySelection.removeDuplicates()) { isShowing in
             guard isQualitySelectionPresented != isShowing else { return }
             isQualitySelectionPresented = isShowing
@@ -2812,7 +2812,7 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
             onShowDanmakuSettings: isAudioOnlyPlayback ? nil : onShowDanmakuSettings,
             isSecondaryControlsPresented: keepsChromeMounted
                 && (isMoreControlsPresented || portraitMoreControlsRequestID != nil || isVideoListenQueuePresented
-                    || isQualitySelectionPresented || isPortraitCastPresented),
+                    || isQualitySelectionPresented || isPortraitCastPresented || isPortraitCommentsPresented),
             ignoresContainerSafeArea: true, keepsPlayerSurfaceStable: true, fullscreenMode: fullscreenMode,
             isLayoutTransitioning: isBareSurfaceTransitionActive || rotationCoordinator.isSystemRotationTransitioning,
             usesLiveSurfaceDuringLayoutTransition: true,

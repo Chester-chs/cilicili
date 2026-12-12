@@ -1470,6 +1470,52 @@ struct VideoRotationFrameReportFloatingWindow: View {
     }
 }
 
+/// Keep recovery reachable before a surface exists and while the last video's surface is retained.
+@MainActor private struct PortraitFeedRecoveryOverlay: View {
+    @ObservedObject var store: VideoDetailPlayerPlaceholderRenderStore
+    @ObservedObject var session: PortraitFeedSession
+    let viewModel: VideoDetailViewModel
+    let collapse: () -> Void
+    @State private var retrying = false
+
+    private var failure: String? {
+        if let message = store.failedMessage { return message }
+        guard store.selectedPlayVariant == nil else { return nil }
+        if case .failed(let message) = store.playURLState { return message }
+        return nil
+    }
+
+    var body: some View {
+        if let failure, session.isPresentationActive {
+            VStack(spacing: 16) {
+                Label("视频加载失败", systemImage: "exclamationmark.triangle")
+                    .font(.headline)
+                Text(failure).font(.footnote).lineLimit(4).multilineTextAlignment(.center)
+                HStack(spacing: 16) {
+                    Button(retrying ? "重试中…" : "重试") {
+                        guard !retrying else { return }
+                        retrying = true
+                        let bvid = viewModel.detail.bvid
+                        Task { @MainActor in
+                            defer { retrying = false }
+                            guard session.isPresentationActive, viewModel.detail.bvid == bvid else { return }
+                            await viewModel.retryPortraitFeedPlayback()
+                        }
+                    }.disabled(retrying).accessibilityIdentifier("video.portrait.retry")
+                    if session.neighbor(.next) != nil {
+                        Button("下一条") { session.pageWithoutPlayer(.next) }
+                            .accessibilityIdentifier("video.portrait.skip")
+                    }
+                }.buttonStyle(.bordered)
+                Button("收起到视频详情", action: collapse)
+                    .accessibilityIdentifier("video.portrait.collapseAfterFailure")
+            }
+            .foregroundStyle(.white).tint(.white).padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
+        }
+    }
+}
+
 @MainActor private struct VideoDetailInteractivePlayerLayer: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.appContentColorScheme) private var appContentColorScheme
@@ -1559,6 +1605,15 @@ struct VideoRotationFrameReportFloatingWindow: View {
                 }.frame(width: layout.playerFrame.width, height: layout.playerFrame.height).position(
                     x: layout.playerFrame.midX, y: layout.playerFrame.midY
                 ).disablingRotationTransaction(suppressesRotationAnimation).zIndex(2)
+            }
+            if let session = viewModel.portraitFeed, viewModel.isPortraitFeedPresentationActive,
+                !isMiniPlayerTransferred, !rotationCoordinator.layoutLandscape
+            {
+                PortraitFeedRecoveryOverlay(
+                    store: viewModel.playbackRenderStore.placeholderStore, session: session,
+                    viewModel: viewModel, collapse: onExitFullscreen
+                ).frame(width: layout.playerFrame.width, height: layout.playerFrame.height)
+                    .position(x: layout.playerFrame.midX, y: layout.playerFrame.midY).zIndex(3)
             }
         }.frame(width: size.width, height: size.height, alignment: .topLeading).onChange(of: layout, initial: true) {
             _, newLayout in
@@ -2813,6 +2868,7 @@ struct VideoRotationFrameReportFloatingWindow: View {
         didPrepareForDismantle = true
         NativeFullscreenOrientationLease.shared.cancel()
         let viewModel = contentController.viewModel
+        viewModel.portraitFeedDetailActions = nil
         viewModel.isRouteRemovedFromNavigationStack = nil
         viewModel.playerWindowFrameProvider = nil
         let shouldStopPlayback = !viewModel.isAwaitingRelatedVideoReturnPlayback

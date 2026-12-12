@@ -102,6 +102,7 @@ nonisolated enum PortraitFeedPagingPolicy {
     @Published private(set) var isPresentationActive = true
     @Published private(set) var isLoadingMore = false
     private weak var source: (any PortraitFeedSource)?
+    private let relatedAnchorBVID: String?
     weak var pagingPresenter: (any PortraitFeedPagingPresenting)?
     private(set) weak var owner: VideoDetailViewModel?
     private var loadMoreTask: Task<Void, Never>?
@@ -114,6 +115,7 @@ nonisolated enum PortraitFeedPagingPolicy {
         items = initial.items
         currentIndex = initial.index
         self.source = source
+        relatedAnchorBVID = source == nil && initial.items.count == 1 ? startVideo.bvid : nil
     }
     deinit {
         loadMoreTask?.cancel()
@@ -137,6 +139,21 @@ nonisolated enum PortraitFeedPagingPolicy {
     /// becomes the current item; one the page switched to in the meantime (合集, auto-play) joins the list after it.
     func resumePresentation(showing video: VideoItem) {
         guard !isPresentationActive else { return }
+        alignCurrentIndex(with: video)
+        isPresentationActive = true
+        preloadNeighbors()
+        loadMoreIfNeeded()
+    }
+    /// Autoplay and episode selection can change the detail page without a paging gesture.
+    func synchronizeCurrentVideo(_ video: VideoItem) {
+        guard isPresentationActive, currentVideo?.bvid != video.bvid,
+            HomePortraitPlaybackPolicy.isEligible(video)
+        else { return }
+        alignCurrentIndex(with: video)
+        preloadNeighbors()
+        loadMoreIfNeeded()
+    }
+    private func alignCurrentIndex(with video: VideoItem) {
         if let index = items.firstIndex(where: { $0.bvid == video.bvid }) {
             currentIndex = index
         } else if HomePortraitPlaybackPolicy.isEligible(video) {
@@ -144,9 +161,14 @@ nonisolated enum PortraitFeedPagingPolicy {
             items.insert(video, at: insertionIndex)
             currentIndex = insertionIndex
         }
-        isPresentationActive = true
+    }
+    /// The related list can arrive after the user has already opened the portrait player.
+    func appendRelatedVideosIfNeeded(_ videos: [VideoItem], for bvid: String) {
+        guard relatedAnchorBVID == bvid, currentVideo?.bvid == bvid, items.count == 1 else { return }
+        let additions = PortraitFeedPagingPolicy.eligibleItems(videos).filter { $0.bvid != bvid }
+        guard !additions.isEmpty else { return }
+        items.append(contentsOf: additions)
         preloadNeighbors()
-        loadMoreIfNeeded()
     }
     /// Ends the portrait presentation: the page becomes a regular detail page and paging stops.
     func endPresentation() {
@@ -186,6 +208,17 @@ nonisolated enum PortraitFeedPagingPolicy {
             self.isPagingAnimationInFlight = false
             self.commit(direction, to: target)
         }
+    }
+    /// A failed first load has no mounted player surface to animate.
+    func pageWithoutPlayer(_ direction: PortraitFeedDirection) {
+        guard isPresentationActive, !isPagingGestureActive, !isPagingAnimationInFlight,
+            owner?.allowsPortraitFeedPaging == true
+        else { return }
+        guard let target = neighbor(direction) else {
+            if direction == .next { handleSwipePastEnd() }
+            return
+        }
+        commit(direction, to: target)
     }
     func updatePagingGesture(translationY: CGFloat) {
         guard isPagingGestureActive, let pagingPresenter else { return }
@@ -233,6 +266,7 @@ nonisolated enum PortraitFeedPagingPolicy {
         loadMoreIfNeeded()
     }
     private func handleSwipePastEnd() {
+        let previousError = source?.portraitFeedLoadMoreErrorMessage
         loadMoreIfNeeded(force: true)
         let now = Date()
         if let lastEndOfFeedNoticeAt, now.timeIntervalSince(lastEndOfFeedNoticeAt) < 2 { return }
@@ -240,8 +274,8 @@ nonisolated enum PortraitFeedPagingPolicy {
         let message: String
         if source == nil {
             message = "已经是最后一个视频了"
-        } else if !isLoadingMore, let error = source?.portraitFeedLoadMoreErrorMessage, !error.isEmpty {
-            message = "加载失败，上滑重试"
+        } else if let previousError, !previousError.isEmpty {
+            message = "正在重试加载推荐"
         } else {
             message = "正在加载更多推荐"
         }
@@ -261,6 +295,9 @@ nonisolated enum PortraitFeedPagingPolicy {
             self.mergeSourceVideos()
             self.isLoadingMore = false
             self.loadMoreTask = nil
+            if self.neighbor(.next) == nil, let error = source.portraitFeedLoadMoreErrorMessage, !error.isEmpty {
+                self.owner?.transientFeedbackToast = VideoDetailTransientToast(message: "加载失败，上滑重试")
+            }
         }
     }
     private func mergeSourceVideos() {
@@ -273,8 +310,8 @@ nonisolated enum PortraitFeedPagingPolicy {
     }
     // MARK: - Preload
 
-    /// Keeps only the neighbors warm: the next video gets playinfo and a delayed media warmup, the previous
-    /// one only playinfo. `prioritizePlayback` drops requests for videos that are no longer adjacent.
+    /// Give the current video its first frame before using the same focused-playback exception as related
+    /// prefetch. Ordinary utility requests for other videos are rejected during the five-second focus window.
     func preloadNeighbors() {
         guard isPresentationActive, let owner, let current = currentVideo else { return }
         let api = owner.api
@@ -284,20 +321,25 @@ nonisolated enum PortraitFeedPagingPolicy {
         let previous = neighbor(.previous)
         let coverURLs = [next, previous, video(atOffset: 2)].compactMap { $0?.portraitFeedCoverURL }
         neighborPreloadTask?.cancel()
-        neighborPreloadTask = Task.detached(priority: .utility) {
+        neighborPreloadTask = Task(priority: .utility) { [weak owner] in
+            guard !Task.isCancelled, owner?.detail.bvid == current.bvid else { return }
             await VideoPreloadCenter.shared.prioritizePlayback(for: current)
-            guard !Task.isCancelled else { return }
-            if let next {
+            guard !Task.isCancelled, await owner?.waitForFirstFrameOrFailure() == true,
+                !Task.isCancelled, owner?.detail.bvid == current.bvid,
+                owner?.isPortraitFeedPresentationActive == true
+            else { return }
+            let warmsPlayback = !PlaybackEnvironment.current.shouldPreferConservativePlayback
+            if warmsPlayback, let next {
                 await VideoPreloadCenter.shared.preloadPlayInfo(
                     next, api: api, preferredQuality: preferredQuality, cdnPreference: cdnPreference,
-                    priority: .utility, warmsMedia: true, mediaWarmupMode: .full, mediaWarmupDelay: 1.2,
+                    priority: .userInitiated, warmsMedia: true, mediaWarmupMode: .full, mediaWarmupDelay: 1.2,
                     preloadSource: "portraitFeed")
             }
             guard !Task.isCancelled else { return }
-            if let previous {
+            if warmsPlayback, let previous {
                 await VideoPreloadCenter.shared.preloadPlayInfo(
                     previous, api: api, preferredQuality: preferredQuality, cdnPreference: cdnPreference,
-                    priority: .utility, warmsMedia: false, preloadSource: "portraitFeed")
+                    priority: .userInitiated, warmsMedia: false, preloadSource: "portraitFeed")
             }
             guard !Task.isCancelled, !coverURLs.isEmpty else { return }
             await RemoteImageCache.shared.prefetch(
