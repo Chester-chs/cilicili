@@ -158,7 +158,7 @@ jobs:
             -only-testing:biliTests/BiliAPIClientRequestContractTests/testHomeRecommendAppReturnsPrimaryProfileResultWithoutWebFallback \
             -only-testing:biliTests/BiliAPIClientRequestContractTests/testHomeRecommendAppAPIErrorsFallBackToWeb \
             -only-testing:biliTests/BiliAPIClientRequestContractTests/testHomeRecommendCoalescesConcurrentIdenticalRequests \
-            -only-testing:biliTests/BiliAPIClientRequestContractTests/testPortraitRecommendStreamDoesNotShareTheHomeRequest \
+            -only-testing:biliTests/BiliAPIClientRequestContractTests/testPortraitRecommendStreamKeepsTheHomeAppCursor \
             -only-testing:biliTests/ResourceLoadingExperimentTests/testInitialRecommendPrewarmHandsOffOnceAndCoalescesInFlight \
             -only-testing:biliTests/HomeConsecutivePullRefreshTests \
             -only-testing:biliTests/PlayerPlaybackControlsVisibilityModelTests \
