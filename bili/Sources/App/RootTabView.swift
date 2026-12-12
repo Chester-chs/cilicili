@@ -306,11 +306,13 @@ struct RootTabView: View {
                 repairSelectedTabIfNeeded(visibleTabs: tabs)
                 hostedRootTabs = tabs
             }.onChange(of: activeRootNavigationPathCount) { _, count in
+                homePortraitFeedOpenGate.cancel()
                 if count == 0 {
                     repairSelectedTabIfNeeded(visibleTabs: visibleRootTabs)
                     hostedRootTabs = visibleRootTabs
                 }
             }.onChange(of: selectedTab) { oldTab, tab in
+                homePortraitFeedOpenGate.cancel()
                 if tab != .search { isRootSearchFocused = false }
                 if tab != .mine { isMineSearchFocused = false }
                 dependencies.libraryStore.syncDynamicFeedLayoutModeOnTabSelectionChange(
@@ -323,6 +325,7 @@ struct RootTabView: View {
             }.onChange(of: searchViewModelHolder.viewModel?.query) { _, query in rootSearchQueryBuffer = query ?? "" }
             .onChange(of: runtimeSettings.appIconStyle) { _, style in AppIconController.apply(style) }
             .onChange(of: scenePhase) { _, phase in
+                if phase != .active { homePortraitFeedOpenGate.cancel() }
                 switch phase {
                 case .active:
                     refreshSystemColorScheme()
@@ -723,14 +726,20 @@ struct RootTabView: View {
             }
             return
         }
-        guard homePortraitFeedOpenGate.begin(video.bvid) else { return }
         let gate = homePortraitFeedOpenGate
+        guard let token = gate.begin(video.bvid) else { return }
         let preferredQuality = dependencies.libraryStore.effectivePreferredVideoQuality
         Task { @MainActor in
             let ratio = await HomePortraitPlaybackPolicy.resolvedAspectRatio(
                 for: video, preferredQuality: preferredQuality)
-            gate.end()
-            if HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .automatic, aspectRatio: ratio) {
+            guard gate.consume(token), selectedTab == .home, homeNavigationPath.isEmpty,
+                !showsHomeLiveFeed, homeViewModelHolder.viewModel === homeViewModel,
+                homeViewModel.mode == .recommend, dependencies.libraryStore.homeVideoPlaybackMode == .automatic
+            else { return }
+            if HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .automatic, aspectRatio: ratio),
+                HomePortraitPlaybackPolicy.isEligibleEnvironment(
+                    window: UIApplication.shared.playbackDetailForegroundKeyWindow)
+            {
                 openPortraitFeed(startingAt: video, source: homeViewModel)
             } else {
                 openVideo(video)
@@ -747,6 +756,7 @@ struct RootTabView: View {
         openVideoPayload(video: route.video, route: route, traceSource: "openVideoComment")
     }
     private func openVideoPayload<Route: Hashable>(video: VideoItem, route: Route, traceSource: String) {
+        homePortraitFeedOpenGate.cancel()
         AppOrientationLock.restorePortrait()
         SystemMiniPlayerCoordinator.shared.prepareForOpeningVideo(video)
         PlayerMetricsLog.record(.routeOpen, metricsID: video.bvid, title: video.title)

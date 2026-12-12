@@ -111,15 +111,21 @@ nonisolated enum HomePortraitPlaybackPolicy {
     }
 }
 
-/// Ignores repeated taps while automatic mode waits briefly for the playinfo of the tapped card.
+/// Only the latest tap can finish routing. The same card can be tapped again after returning to Home.
 @MainActor final class HomePortraitFeedOpenGate {
-    private var pendingBVID: String?
-    func begin(_ bvid: String) -> Bool {
-        guard pendingBVID == nil else { return false }
-        pendingBVID = bvid
+    private var pending: (bvid: String, token: UUID)?
+    func begin(_ bvid: String) -> UUID? {
+        guard pending?.bvid != bvid else { return nil }
+        let token = UUID()
+        pending = (bvid, token)
+        return token
+    }
+    func consume(_ token: UUID) -> Bool {
+        guard pending?.token == token else { return false }
+        pending = nil
         return true
     }
-    func end() { pendingBVID = nil }
+    func cancel() { pending = nil }
 }
 
 extension HomeViewModel: PortraitFeedSource {
