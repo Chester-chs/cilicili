@@ -2131,3 +2131,10 @@
 - 本次发布包含滑动换片黑屏修复、播放中打开评论、头像进空间、独立的控件常驻与互动数量开关、右栏位置调整、自动连播及预加载优化。未包含已撤回的阅读增强功能。
 - [云端构建](https://github.com/Chester-chs/cilicili/actions/runs/49024213518) 的 195 项定向测试全部通过。本轮核验 Release 非草稿、非预发布，远端标签与本地一致。匿名回下载 IPA 和 SHA-256 文件均返回 HTTP 200，IPA 为 23,013,927 B，解压校验通过，与验收包逐字节一致，SHA-256 `a7ea7748a1027c3f7522f88295f7eb0a010af9cd31d779091d72f1007e4d0b66`。
 - 应用内检查更新仍查询 `Rone89/cilicili`。Fork 用户需从仓库的发布页下载。#79 在反馈设备上的边缘细纹仍待真机专项确认。
+
+### 2026-12-12 · 上游 PR #80 与竖屏续页交接
+
+- 上游 [Rone89/cilicili PR #80](https://github.com/Rone89/cilicili/pull/80) 已提交，基于 `main` 的 `f9a76e51`，来自 `Chester-chs:codex/portrait-playback-78` 的 `0a12e318`，共 7 个提交、39 个 Swift 文件。源码与测试目录和已验收的 `7a71a0a2` 完全相同。PR 未包含 Fork 工作流、构建号与交接记录，尚未合并，上游未发版。
+- [上游 CI](https://github.com/Rone89/cilicili/actions/runs/49036972769) 在 Xcode 26 编译失败，日志出现 `toolbarVerticalBehavior` 与 `UIVerticalBarBehavior` 等 SDK 报错。基线也存在对应工具链问题。Fork 的 195 项通过仅适用于原 `.20`。
+- 测试树 `verify/issue-78-portrait-playback` 中有未提交的 `LibraryStore.swift` 和 `VideoDetailPlaybackSettingsMenu.swift` 修改，仅加入默认关闭的 `portraitFeedAutoAdvanceEnabled` 设置和入口，未接入播完逻辑，未构建。详情页新建会话只提供有限的相关视频且 `source: nil`，因此刷到底会提示最后一条。
+- 后续需求为所有入口持续补充视频，默认沿用原播放顺序，可开启「播完自动切到下一条」，长标题点按可查看全文。均待实现和验证。先给用户新测试包，不发布或合并。后续上游贡献请更新已有 PR #80。
