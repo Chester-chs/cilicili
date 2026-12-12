@@ -21,7 +21,6 @@ import UIKit
     private var chromes: [ObjectIdentifier: VideoDetailNestedSheetChrome] = [:]
     private var headerObservers: [ObjectIdentifier: WeakHeaderObserver] = [:]
     private(set) weak var topEdgeContainerView: UIView?
-    private(set) var pageColorScheme: ColorScheme?
     private var activeAnimator: UIViewPropertyAnimator?
     private var activeAnimationCompletion: (() -> Void)?
     private var pendingPostAnimationConfiguration: (config: VideoDetailContentSheetConfiguration, offset: CGFloat)?
@@ -40,7 +39,6 @@ import UIKit
     var coverOffset: CGFloat { configuration.coverOffset(forOuterOffset: outerOffset) }
     func register(chrome: VideoDetailNestedSheetChrome) {
         chromes[ObjectIdentifier(chrome)] = chrome
-        chrome.setPageColorScheme(pageColorScheme)
         chrome.apply(configuration: configuration, outerOffset: outerOffset)
     }
     func unregister(chrome: VideoDetailNestedSheetChrome) { chromes.removeValue(forKey: ObjectIdentifier(chrome)) }
@@ -53,11 +51,6 @@ import UIKit
         guard topEdgeContainerView === view else { return }
         topEdgeContainerView = nil
         refreshTopEdgeBindings(force: true)
-    }
-    func setPageColorScheme(_ colorScheme: ColorScheme?) {
-        guard pageColorScheme != colorScheme else { return }
-        pageColorScheme = colorScheme
-        for chrome in chromes.values { chrome.setPageColorScheme(colorScheme) }
     }
     func registerHeaderObserver(_ observer: any VideoDetailPausedHeaderSyncing) {
         headerObservers[ObjectIdentifier(observer)] = WeakHeaderObserver(observer)
@@ -603,10 +596,9 @@ import UIKit
     }
 
     private func updateResolvedColors() {
+        // Text colors follow the page appearance, but the bar itself keeps the inherited appearance: it hosts the
+        // native top scroll edge effect, which must render in the same appearance as the window and toolbar around it.
         let style = resolvedUserInterfaceStyle()
-        if overrideUserInterfaceStyle != style {
-            overrideUserInterfaceStyle = style
-        }
         let traits = UITraitCollection(userInterfaceStyle: style)
         let labelColor = UIColor.label.resolvedColor(with: traits)
         let secondaryColor = UIColor.secondaryLabel.resolvedColor(with: traits)
@@ -821,24 +813,16 @@ import UIKit
     private var lastBottomEdgeActiveTab = false
     private weak var cachedTopEdgeContainer: UIView?
     private weak var cachedToolbar: UIToolbar?
-    private var pageColorScheme: ColorScheme?
     private var isSyncingOuter = false
     private var isSyncingInner = false
     private var outerPinnedAtTopForInnerScroll = false
     private var lockedInnerVirtualOffsetY: CGFloat?
     var isSyncingInnerScroll: Bool { isSyncingInner }
     var boundTopEdgeContainerViewForTesting: UIView? { topEdgeBinding.boundContainerView }
-    func setPageColorScheme(_ colorScheme: ColorScheme?) {
-        pageColorScheme = colorScheme
-        let style: UIUserInterfaceStyle =
-            colorScheme.map { $0 == .dark ? .dark : .light } ?? .unspecified
-        if outerScrollView.overrideUserInterfaceStyle != style {
-            outerScrollView.overrideUserInterfaceStyle = style
-        }
-        if sheetView.overrideUserInterfaceStyle != style {
-            sheetView.overrideUserInterfaceStyle = style
-        }
-    }
+    // The outer scroll view and the sheet intentionally carry no appearance override. The outer scroll view hosts the
+    // native top and bottom scroll edge effects, whose containers (the window's status bar and toolbar, the collapsed
+    // bar) follow the window. Forcing only the host to the page appearance mixes light and dark while light-mode
+    // playback darkens the window for status-bar contrast, and iOS 26 then draws stripes along those edges (#79).
     func install(in container: UIView, wrapping slideView: UIView, innerScrollView: UIScrollView) {
         self.containerView = container
         self.slideView = slideView
