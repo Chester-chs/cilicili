@@ -1,0 +1,236 @@
+import CoreGraphics
+import UIKit
+import XCTest
+
+@testable import bili
+
+/// Home portrait player (Issue #78): mode selection, ratio decisions, paging and feed pagination.
+final class PortraitPlaybackModeTests: XCTestCase {
+    // MARK: - Fixtures
+
+    private func video(
+        _ bvid: String, cid: Int? = nil, pages: [VideoPage]? = nil, dimension: VideoDimension? = nil,
+        pgcEpisodeID: Int? = nil
+    ) -> VideoItem {
+        VideoItem(
+            bvid: bvid, aid: 1, title: "title-\(bvid)", pic: nil, desc: nil, duration: 60, pubdate: nil, owner: nil,
+            stat: nil, cid: cid, pages: pages, dimension: dimension, pgcEpisodeID: pgcEpisodeID)
+    }
+    private func page(cid: Int, width: Int, height: Int, rotate: Int = 0) -> VideoPage {
+        VideoPage(
+            cid: cid, page: 1, part: nil, duration: 60,
+            dimension: VideoDimension(width: width, height: height, rotate: rotate))
+    }
+
+    // MARK: - Setting
+
+    @MainActor func testPlaybackModeDefaultsToClassicAndPersists() {
+        let suite = "PortraitPlaybackModeTests.mode.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = LibraryStore(userDefaults: defaults)
+        XCTAssertEqual(store.homeVideoPlaybackMode, .classic)
+        store.setHomeVideoPlaybackMode(.portrait)
+        XCTAssertEqual(LibraryStore(userDefaults: defaults).homeVideoPlaybackMode, .portrait)
+        defaults.set("unknown", forKey: "cc.bili.home.videoPlaybackMode.v1")
+        XCTAssertEqual(LibraryStore(userDefaults: defaults).homeVideoPlaybackMode, .classic)
+    }
+    func testPlaybackModeIsIncludedInSettingsBackup() {
+        XCTAssertTrue(SettingsBackupKeyFilter.isEligibleKey("cc.bili.home.videoPlaybackMode.v1"))
+    }
+    func testPlaybackModeTitles() {
+        XCTAssertEqual(HomeVideoPlaybackMode.allCases.map(\.title), ["经典", "自动", "竖屏"])
+    }
+
+    // MARK: - Ratio and mode decisions
+
+    func testMetadataRatioPrefersCurrentPage() throws {
+        let item = video(
+            "BV1", cid: 2, pages: [page(cid: 1, width: 1920, height: 1080), page(cid: 2, width: 1080, height: 1920)],
+            dimension: VideoDimension(width: 1920, height: 1080, rotate: 0))
+        let ratio = try XCTUnwrap(HomePortraitPlaybackPolicy.metadataAspectRatio(for: item))
+        XCTAssertEqual(ratio, 1080.0 / 1920.0, accuracy: 0.0001)
+    }
+    func testMetadataRatioFallsBackToFirstPageThenVideo() throws {
+        let firstPage = video("BV1", cid: 99, pages: [page(cid: 1, width: 1080, height: 1920)])
+        XCTAssertLessThan(try XCTUnwrap(HomePortraitPlaybackPolicy.metadataAspectRatio(for: firstPage)), 0.9)
+        let videoOnly = video("BV2", dimension: VideoDimension(width: 1280, height: 720, rotate: nil))
+        XCTAssertGreaterThan(try XCTUnwrap(HomePortraitPlaybackPolicy.metadataAspectRatio(for: videoOnly)), 1)
+        XCTAssertNil(HomePortraitPlaybackPolicy.metadataAspectRatio(for: video("BV3")))
+    }
+    func testMetadataRatioAppliesRotation() throws {
+        let rotated = video("BV1", cid: 1, pages: [page(cid: 1, width: 1920, height: 1080, rotate: 1)])
+        XCTAssertLessThan(try XCTUnwrap(HomePortraitPlaybackPolicy.metadataAspectRatio(for: rotated)), 0.9)
+    }
+    func testStreamRatioIgnoresMissingSizes() throws {
+        XCTAssertNil(HomePortraitPlaybackPolicy.streamAspectRatio(width: nil, height: 1920))
+        XCTAssertNil(HomePortraitPlaybackPolicy.streamAspectRatio(width: 0, height: 1920))
+        let ratio = try XCTUnwrap(HomePortraitPlaybackPolicy.streamAspectRatio(width: 720, height: 1280))
+        XCTAssertEqual(ratio, 0.5625, accuracy: 0.0001)
+    }
+    func testModeDecision() {
+        XCTAssertFalse(HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .classic, aspectRatio: 0.5))
+        XCTAssertTrue(HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .portrait, aspectRatio: 16.0 / 9))
+        XCTAssertTrue(HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .portrait, aspectRatio: nil))
+        XCTAssertTrue(HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .automatic, aspectRatio: 0.5625))
+        XCTAssertFalse(HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .automatic, aspectRatio: 1))
+        XCTAssertFalse(HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .automatic, aspectRatio: 16.0 / 9))
+        // Unknown size keeps the classic flow, so automatic mode never pulls a page into fullscreen later.
+        XCTAssertFalse(HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .automatic, aspectRatio: nil))
+    }
+    func testOnlyRegularVideosAreEligible() {
+        XCTAssertTrue(HomePortraitPlaybackPolicy.isEligible(video("BV1")))
+        XCTAssertFalse(HomePortraitPlaybackPolicy.isEligible(video("  ")))
+        XCTAssertFalse(HomePortraitPlaybackPolicy.isEligible(video("BV2", pgcEpisodeID: 5)))
+    }
+    func testEnvironmentOnlyAllowsUprightPhones() {
+        let phone = CGSize(width: 440, height: 956)
+        XCTAssertTrue(
+            HomePortraitPlaybackPolicy.isEligibleEnvironment(
+                userInterfaceIdiom: .phone, windowSize: phone, isDeviceLandscape: false,
+                allowsUnrestrictedRootOrientation: false))
+        XCTAssertFalse(
+            HomePortraitPlaybackPolicy.isEligibleEnvironment(
+                userInterfaceIdiom: .phone, windowSize: phone, isDeviceLandscape: true,
+                allowsUnrestrictedRootOrientation: false))
+        XCTAssertFalse(
+            HomePortraitPlaybackPolicy.isEligibleEnvironment(
+                userInterfaceIdiom: .pad, windowSize: CGSize(width: 820, height: 1180), isDeviceLandscape: false,
+                allowsUnrestrictedRootOrientation: true))
+        XCTAssertFalse(
+            HomePortraitPlaybackPolicy.isEligibleEnvironment(
+                userInterfaceIdiom: .phone, windowSize: CGSize(width: 956, height: 440), isDeviceLandscape: false,
+                allowsUnrestrictedRootOrientation: false))
+        // iPhone Duo folded cover and unfolded inner screen keep the classic flow.
+        XCTAssertFalse(
+            HomePortraitPlaybackPolicy.isEligibleEnvironment(
+                userInterfaceIdiom: .phone, windowSize: CGSize(width: 500, height: 900), isDeviceLandscape: false,
+                allowsUnrestrictedRootOrientation: false))
+        XCTAssertFalse(
+            HomePortraitPlaybackPolicy.isEligibleEnvironment(
+                userInterfaceIdiom: .phone, windowSize: CGSize(width: 669, height: 951), isDeviceLandscape: false,
+                allowsUnrestrictedRootOrientation: false))
+    }
+
+    // MARK: - Paging policy
+
+    func testPagingDirectionFollowsFinger() {
+        XCTAssertEqual(PortraitFeedPagingPolicy.direction(forTranslation: -10), .next)
+        XCTAssertEqual(PortraitFeedPagingPolicy.direction(forTranslation: 10), .previous)
+        XCTAssertNil(PortraitFeedPagingPolicy.direction(forTranslation: 0))
+    }
+    func testPagingCommitsOnDistanceOrFlick() {
+        let height: CGFloat = 900
+        XCTAssertTrue(
+            PortraitFeedPagingPolicy.shouldCommit(
+                translationY: -200, velocityY: 0, containerHeight: height, hasNeighbor: true))
+        XCTAssertFalse(
+            PortraitFeedPagingPolicy.shouldCommit(
+                translationY: -60, velocityY: -100, containerHeight: height, hasNeighbor: true))
+        XCTAssertTrue(
+            PortraitFeedPagingPolicy.shouldCommit(
+                translationY: -40, velocityY: -1200, containerHeight: height, hasNeighbor: true))
+        XCTAssertTrue(
+            PortraitFeedPagingPolicy.shouldCommit(
+                translationY: 220, velocityY: 0, containerHeight: height, hasNeighbor: true))
+    }
+    func testPagingCancelsOnBackFlickOrMissingNeighbor() {
+        XCTAssertFalse(
+            PortraitFeedPagingPolicy.shouldCommit(
+                translationY: -400, velocityY: 1200, containerHeight: 900, hasNeighbor: true))
+        XCTAssertFalse(
+            PortraitFeedPagingPolicy.shouldCommit(
+                translationY: 400, velocityY: -1200, containerHeight: 900, hasNeighbor: true))
+        XCTAssertFalse(
+            PortraitFeedPagingPolicy.shouldCommit(
+                translationY: -600, velocityY: -2000, containerHeight: 900, hasNeighbor: false))
+        XCTAssertEqual(
+            PortraitFeedPagingPolicy.displayedOffset(translationY: -100, hasNeighbor: false),
+            -100 * PortraitFeedPagingPolicy.rubberBandFactor)
+        XCTAssertEqual(PortraitFeedPagingPolicy.displayedOffset(translationY: -100, hasNeighbor: true), -100)
+    }
+    func testFeedItemsStartAtTappedVideoAndKeepOrder() {
+        let candidates = [video("A"), video("B"), video("B"), video("C", pgcEpisodeID: 1), video("D")]
+        let tapped = video("B", cid: 42)
+        let initial = PortraitFeedPagingPolicy.initialItems(start: tapped, candidates: candidates)
+        XCTAssertEqual(initial.items.map(\.bvid), ["A", "B", "D"])
+        XCTAssertEqual(initial.index, 1)
+        XCTAssertEqual(initial.items[initial.index].cid, 42)
+        let missing = PortraitFeedPagingPolicy.initialItems(start: video("Z"), candidates: candidates)
+        XCTAssertEqual(missing.items.map(\.bvid), ["Z", "A", "B", "D"])
+        XCTAssertEqual(missing.index, 0)
+    }
+    func testAppendedItemsFollowTheSourceTail() {
+        let existing = [video("A"), video("B")]
+        let grown = [video("A"), video("B"), video("C"), video("A"), video("D")]
+        XCTAssertEqual(
+            PortraitFeedPagingPolicy.appendedItems(existing: existing, sourceVideos: grown).map(\.bvid), ["C", "D"])
+        // A refreshed source does not reorder what was already shown.
+        let replaced = [video("X"), video("B"), video("Y")]
+        XCTAssertEqual(
+            PortraitFeedPagingPolicy.appendedItems(existing: existing, sourceVideos: replaced).map(\.bvid), ["Y"])
+        let unrelated = [video("X"), video("Y")]
+        XCTAssertEqual(
+            PortraitFeedPagingPolicy.appendedItems(existing: existing, sourceVideos: unrelated).map(\.bvid),
+            ["X", "Y"])
+    }
+    func testLoadMoreLookahead() {
+        XCTAssertFalse(PortraitFeedPagingPolicy.needsLoadMore(currentIndex: 0, count: 10))
+        XCTAssertTrue(PortraitFeedPagingPolicy.needsLoadMore(currentIndex: 7, count: 10))
+        XCTAssertTrue(PortraitFeedPagingPolicy.needsLoadMore(currentIndex: 9, count: 10))
+    }
+
+    // MARK: - Gesture zones
+
+    func testVerticalZonesKeepBrightnessAndVolumeOnTheSides() {
+        let width: CGFloat = 400
+        XCTAssertEqual(
+            PlayerSurfacePortraitFeedZonePolicy.verticalAction(startLocationX: 20, width: width), .brightness)
+        XCTAssertEqual(PlayerSurfacePortraitFeedZonePolicy.verticalAction(startLocationX: 200, width: width), .paging)
+        XCTAssertEqual(PlayerSurfacePortraitFeedZonePolicy.verticalAction(startLocationX: 390, width: width), .volume)
+        XCTAssertNil(PlayerSurfacePortraitFeedZonePolicy.verticalAction(startLocationX: -1, width: width))
+        XCTAssertTrue(PlayerSurfacePortraitFeedZonePolicy.reservesSystemBackEdge(touchX: 10))
+        XCTAssertFalse(PlayerSurfacePortraitFeedZonePolicy.reservesSystemBackEdge(touchX: 60))
+    }
+
+    // MARK: - Session pagination
+
+    @MainActor func testSessionMergesSourcePagesWithoutMovingCurrentVideo() async {
+        let source = FakePortraitFeedSource(videos: [video("A"), video("B"), video("C")])
+        source.nextPage = [video("D"), video("E")]
+        let session = PortraitFeedSession(
+            startVideo: video("B"), candidates: source.portraitFeedVideos, source: source)
+        XCTAssertEqual(session.currentVideo?.bvid, "B")
+        XCTAssertEqual(session.neighbor(.previous)?.bvid, "A")
+        XCTAssertEqual(session.neighbor(.next)?.bvid, "C")
+        session.loadMoreIfNeeded()
+        for _ in 0..<50 where session.isLoadingMore { await Task.yield() }
+        XCTAssertEqual(session.items.map(\.bvid), ["A", "B", "C", "D", "E"])
+        XCTAssertEqual(session.currentVideo?.bvid, "B")
+        XCTAssertEqual(source.loadMoreCount, 1)
+    }
+    @MainActor func testEndedSessionStopsPaginationAndPaging() {
+        let source = FakePortraitFeedSource(videos: [video("A")])
+        let session = PortraitFeedSession(
+            startVideo: video("A"), candidates: source.portraitFeedVideos, source: source)
+        session.endPresentation()
+        XCTAssertFalse(session.isPresentationActive)
+        session.loadMoreIfNeeded(force: true)
+        XCTAssertFalse(session.isLoadingMore)
+        XCTAssertEqual(source.loadMoreCount, 0)
+        XCTAssertFalse(session.beginPagingGesture())
+    }
+}
+
+@MainActor private final class FakePortraitFeedSource: PortraitFeedSource {
+    private(set) var portraitFeedVideos: [VideoItem]
+    var portraitFeedLoadMoreErrorMessage: String?
+    var nextPage: [VideoItem] = []
+    private(set) var loadMoreCount = 0
+    init(videos: [VideoItem]) { portraitFeedVideos = videos }
+    func loadMorePortraitFeed() async {
+        loadMoreCount += 1
+        portraitFeedVideos += nextPage
+        nextPage = []
+    }
+}
