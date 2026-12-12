@@ -152,6 +152,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/issue78-tests.xcresult" \
             -parallel-testing-enabled NO \
             -only-testing:biliTests/PortraitPlaybackModeTests \
+            -only-testing:biliTests/RootAppearancePolicyTests \
             -only-testing:biliTests/VideoFullscreenPresentationTests \
             -only-testing:biliTests/PlayerSurfaceVerticalAdjustmentPolicyTests \
             -only-testing:biliTests/HomeFeedModeSwitchTests \
