@@ -304,6 +304,8 @@ extension UIApplication {
         didSet { scheduleRenderStoreSync([.interaction, .networkDiagnostics]) }
     }
     @Published var transientFeedbackToast: VideoDetailTransientToast?
+    /// Set by the portrait player's comment button; the detail page presents the comment sheet for it (Issue #78).
+    @Published var portraitFeedCommentsSubject: CommentsSheetSubject?
     var danmakuItems: [DanmakuItem] = []
     var danmakuItemsRevision = 0
     var danmakuMaskInfo: VideoPlayerDanmakuMaskInfo?

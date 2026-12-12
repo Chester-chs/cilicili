@@ -321,8 +321,8 @@ extension VideoItem {
 struct PortraitFeedDetailActions {
     let showCoinPicker: () -> Void
     let showFavoriteFolders: () -> Void
-    /// The comment button: collapses to the regular detail page on its 评论 tab.
-    let showComments: () -> Void
+    /// Tapping the uploader's avatar opens their space.
+    let openUploaderSpace: (VideoOwner) -> Void
     /// The detail player's 竖屏 button: enters the portrait player, or goes back to it.
     let enterPortraitFeed: () -> Void
 }

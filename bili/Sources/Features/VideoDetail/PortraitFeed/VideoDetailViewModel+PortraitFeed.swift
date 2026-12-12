@@ -81,6 +81,15 @@ extension VideoDetailViewModel {
             self.transientFeedbackToast = VideoDetailTransientToast(message: message)
         }
     }
+    /// The portrait player's comment button: the video's comments in a sheet over the playing video, the same sheet
+    /// dynamic posts use.
+    func showPortraitFeedComments() {
+        guard !isPlaybackInvalidatedForNavigation, let target = commentTarget else { return }
+        portraitFeedCommentsSubject = CommentsSheetSubject(
+            id: "video:\(target.oid):\(target.type)", commentOID: target.oid, commentType: target.type,
+            replyCount: detail.stat?.reply, ownerMID: detail.owner?.mid, ownerName: detail.owner?.name,
+            ownerFace: detail.owner?.face, referer: "https://www.bilibili.com/video/\(detail.bvid)")
+    }
     /// Follow badge on the portrait player's avatar. It only follows; unfollowing stays on the detail page.
     func followFromPortraitFeed() {
         guard !isPlaybackInvalidatedForNavigation, !isMutatingFollow, !interactionState.isFollowing else { return }

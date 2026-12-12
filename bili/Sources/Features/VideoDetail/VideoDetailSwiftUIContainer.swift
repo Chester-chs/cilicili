@@ -2133,11 +2133,6 @@ struct VideoRotationFrameReportFloatingWindow: View {
         playbackDiagnostics.markPageDisappeared()
         publishLatestRotationDiagnostic()
     }
-    /// The portrait player's comment button opens the regular detail page on its comments.
-    func selectCommentsTabFromPortraitFeed() {
-        guard selectedContentTab.wrappedValue != .comments else { return }
-        selectedContentTab.wrappedValue = .comments
-    }
     private func commitHorizontalTabSwipe(to targetTab: VideoDetailContentTab) {
         guard selectedContentTab.wrappedValue != targetTab else { return }
         pendingSwipeCommittedTab = targetTab
@@ -2401,7 +2396,7 @@ struct VideoRotationFrameReportFloatingWindow: View {
         }
         viewModel.portraitFeedDetailActions = PortraitFeedDetailActions(
             showCoinPicker: onShowCoinPicker, showFavoriteFolders: onShowFavoriteFolders,
-            showComments: { [weak self] in self?.showCommentsFromPortraitFeed() },
+            openUploaderSpace: { owner in openVideoOwnerRoute?(owner) },
             enterPortraitFeed: { [weak self] in self?.enterPortraitFeedPresentationIfPossible() })
         fullscreenStage.keepsPortraitFullscreenAfterExit = { [weak self] in
             self?.isPortraitFeedPresentationActive == true
@@ -3352,13 +3347,6 @@ extension VideoDetailRotationBridgeViewController {
         updateOrientationLock()
         setNeedsStatusBarAppearanceUpdate()
         setNeedsUpdateOfHomeIndicatorAutoHidden()
-    }
-    /// The portrait player's comment button: back to the regular detail page, opened on its comments. The 竖屏
-    /// button returns to the portrait player.
-    fileprivate func showCommentsFromPortraitFeed() {
-        guard isPortraitFeedPresentationActive else { return }
-        requestExitFullscreen()
-        contentController.selectCommentsTabFromPortraitFeed()
     }
     /// Only the left-edge pop returns to the home feed; the full-width content pop would fight with seeking.
     fileprivate func portraitFeedAllowsSystemBackGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

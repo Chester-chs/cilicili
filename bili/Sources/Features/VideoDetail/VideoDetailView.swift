@@ -972,6 +972,8 @@ private struct VideoDetailViewContentResolver: View {
     @State private var danmakuBlockedAlertMessage: String?
     @State private var danmakuToastMessage: String?
     @State private var danmakuToastTask: Task<Void, Never>?
+    /// The portrait player's comment sheet (Issue #78).
+    @State private var portraitCommentsSubject: CommentsSheetSubject?
     @StateObject private var commentComposerDrafts = RichCommentDraftStore()
     @StateObject private var splitColumnOverlay = VideoDetailSplitColumnOverlayController()
     var body: some View {
@@ -992,7 +994,11 @@ private struct VideoDetailViewContentResolver: View {
             of: danmakuComposerRequestID
         ) { _, _ in openDanmakuComposer() }.onReceive(
             viewModel.$transientFeedbackToast.removeDuplicates()
-        ) { toast in if let toast { showDanmakuToast(toast.message) } }.overlay(alignment: .top) {
+        ) { toast in if let toast { showDanmakuToast(toast.message) } }.onReceive(
+            viewModel.$portraitFeedCommentsSubject.compactMap { $0 }
+        ) { portraitCommentsSubject = $0 }.appFullWidthCommentSheet(item: $portraitCommentsSubject) { subject in
+            DynamicCommentsSheet(subject: subject, api: dependencies.api)
+        }.overlay(alignment: .top) {
             if let danmakuToastMessage {
                 Text(danmakuToastMessage)
                     .font(.footnote.weight(.medium))

@@ -159,8 +159,38 @@ enum DynamicCommentTextBuilder {
 
 // MARK: - Top-Level Comments Sheet, Header, List, Row & Footer
 
+/// Whose comments a comment sheet shows: a dynamic post, or a video in the portrait player (Issue #78).
+struct CommentsSheetSubject: Identifiable {
+    let id: String
+    let commentOID: String?
+    let commentType: Int?
+    let replyCount: Int?
+    let ownerMID: Int?
+    let ownerName, ownerFace: String?
+    let referer: String
+    init(
+        id: String, commentOID: String?, commentType: Int?, replyCount: Int?, ownerMID: Int?, ownerName: String?,
+        ownerFace: String?, referer: String
+    ) {
+        self.id = id
+        self.commentOID = commentOID
+        self.commentType = commentType
+        self.replyCount = replyCount
+        self.ownerMID = ownerMID
+        self.ownerName = ownerName
+        self.ownerFace = ownerFace
+        self.referer = referer
+    }
+    init(item: DynamicFeedItem) {
+        self.init(
+            id: item.idStr, commentOID: item.commentOID, commentType: item.commentType, replyCount: item.replyCount,
+            ownerMID: item.author?.mid, ownerName: item.author?.name, ownerFace: item.author?.face,
+            referer: "https://t.bilibili.com/\(item.idStr)")
+    }
+}
+
 struct DynamicCommentsSheet: View {
-    let item: DynamicFeedItem
+    let subject: CommentsSheetSubject
     @EnvironmentObject private var dependencies: AppDependencies
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel: DynamicCommentsViewModel
@@ -169,15 +199,21 @@ struct DynamicCommentsSheet: View {
     @State private var composerTarget: DynamicCommentComposerTarget?
     @StateObject private var richCommentDrafts = RichCommentDraftStore()
     @StateObject private var commentActionCoordinator = CommentActionCoordinator()
-    init(item: DynamicFeedItem, api: BiliAPIClient) {
-        self.item = item
-        _viewModel = StateObject(wrappedValue: DynamicCommentsViewModel(item: item, api: api))
+    init(subject: CommentsSheetSubject, api: BiliAPIClient) {
+        self.subject = subject
+        _viewModel = StateObject(
+            wrappedValue: DynamicCommentsViewModel(
+                commentOID: subject.commentOID, commentType: subject.commentType, replyCount: subject.replyCount,
+                api: api))
         _runtimeSettings = StateObject(
             wrappedValue: DynamicCommentsRuntimeSettingsStore(libraryStore: api.libraryStore))
     }
-    private var referer: String { "https://t.bilibili.com/\(item.idStr)" }
+    init(item: DynamicFeedItem, api: BiliAPIClient) {
+        self.init(subject: CommentsSheetSubject(item: item), api: api)
+    }
+    private var referer: String { subject.referer }
     private var composerExtras: RichCommentComposerExtras {
-        .suggestedAuthor(mid: item.author?.mid, name: item.author?.name, face: item.author?.face)
+        .suggestedAuthor(mid: subject.ownerMID, name: subject.ownerName, face: subject.ownerFace)
     }
     var body: some View {
         CommentOwnerProfileNavigationContainer(title: "评论") {
@@ -201,7 +237,7 @@ struct DynamicCommentsSheet: View {
                 }
         }.modifier(
             DynamicCommentEnvironmentModifier(
-                item: item, viewModel: viewModel, referer: referer,
+                subject: subject, viewModel: viewModel, referer: referer,
                 hitAreaEnabled: runtimeSettings.dynamicCommentHitAreaVisualizationExperimentEnabled,
                 onToast: { commentActionCoordinator.showToast($0) })
         ).commentActionModals(coordinator: commentActionCoordinator, libraryStore: dependencies.libraryStore).onChange(
@@ -215,32 +251,32 @@ struct DynamicCommentsSheet: View {
                 composerExtras: composerExtras,
                 submitReply: { target, message, pictures in
                     try await submitDynamicComment(
-                        api: dependencies.api, oid: item.commentOID, type: item.commentType, viewModel: viewModel,
+                        api: dependencies.api, oid: subject.commentOID, type: subject.commentType, viewModel: viewModel,
                         target: target, message: message, pictures: pictures)
                 },
                 submitReplyWithMetadata: { target, message, pictures, metadata in
                     try await submitDynamicComment(
-                        api: dependencies.api, oid: item.commentOID, type: item.commentType, viewModel: viewModel,
+                        api: dependencies.api, oid: subject.commentOID, type: subject.commentType, viewModel: viewModel,
                         target: target, message: message, pictures: pictures, metadata: metadata)
                 }
             ).modifier(
                 DynamicCommentEnvironmentModifier(
-                    item: item, viewModel: viewModel, referer: referer,
+                    subject: subject, viewModel: viewModel, referer: referer,
                     hitAreaEnabled: runtimeSettings.dynamicCommentHitAreaVisualizationExperimentEnabled,
                     onToast: { commentActionCoordinator.showToast($0) }))
         }.background {
             RichCommentComposerPresenter(
                 target: $composerTarget, draft: { richCommentDrafts.binding(for: $0) }, api: dependencies.api,
-                contentTarget: CommentLikeTarget(oid: item.commentOID, type: item.commentType, referer: ""),
+                contentTarget: CommentLikeTarget(oid: subject.commentOID, type: subject.commentType, referer: ""),
                 extras: composerExtras,
                 submit: { target, message, pictures in
                     try await submitDynamicComment(
-                        api: dependencies.api, oid: item.commentOID, type: item.commentType, viewModel: viewModel,
+                        api: dependencies.api, oid: subject.commentOID, type: subject.commentType, viewModel: viewModel,
                         target: target, message: message, pictures: pictures)
                 },
                 submitWithMetadata: { target, message, pictures, metadata in
                     try await submitDynamicComment(
-                        api: dependencies.api, oid: item.commentOID, type: item.commentType, viewModel: viewModel,
+                        api: dependencies.api, oid: subject.commentOID, type: subject.commentType, viewModel: viewModel,
                         target: target, message: message, pictures: pictures, metadata: metadata)
                 }
             ).allowsHitTesting(false)

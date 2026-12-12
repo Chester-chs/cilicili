@@ -75,14 +75,15 @@ struct PortraitFeedCollapseButton: View {
 }
 
 /// Uploader and title above the portrait player's progress bar, as in the official client: avatar with a follow
-/// badge, name and follower count, then the title. Only the avatar takes taps (to follow); the rest lets swipes
-/// and taps reach the player underneath.
+/// badge, name and follower count, then the title. The avatar opens the uploader's space and its badge follows;
+/// the rest lets swipes and taps reach the player underneath.
 struct PortraitFeedUploaderRow: View {
     @Environment(\.appThemeTintColor) private var appTintColor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: VideoDetailDescriptionRenderStore
     @ObservedObject var interactionStore: VideoDetailInteractionRenderStore
     let onFollow: () -> Void
+    let onOpenSpace: (VideoOwner) -> Void
     var body: some View {
         let content = PortraitFeedUploaderRowContent(
             owner: store.owner, fanCountText: store.fanCountText, title: store.titleText,
@@ -119,25 +120,32 @@ struct PortraitFeedUploaderRow: View {
                 .accessibilityElement(children: .contain).accessibilityIdentifier("ui.player.portraitFeed.uploader")
         }
     }
-    @ViewBuilder private func avatar(_ owner: VideoOwner) -> some View {
-        let image = PlaybackDetailOwnerAvatarImage(
-            urlString: owner.face?.normalizedBiliURL(), side: PortraitFeedUploaderRowContent.avatarSide,
-            pixelSize: 120, showsShadow: true, showsBorder: true)
-        if interactionStore.interactionState.isFollowing {
-            image.frame(width: 44, height: 44).allowsHitTesting(false).accessibilityLabel(owner.name)
-                .accessibilityValue("已关注")
-        } else {
-            Button(action: onFollow) {
-                image.overlay(alignment: .bottomTrailing) {
-                    ZStack {
-                        Circle().fill(appTintColor)
-                        Image(systemName: "plus").font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
-                    }.frame(width: 17, height: 17).overlay { Circle().stroke(Color.black.opacity(0.35), lineWidth: 1) }
-                        .offset(x: 3, y: 3).transition(.scale.combined(with: .opacity)).accessibilityHidden(true)
-                }.frame(width: 44, height: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(interactionStore.isMutatingFollow)
-                .accessibilityLabel("关注 \(owner.name)").accessibilityIdentifier("ui.player.portraitFeed.follow")
-        }
+    private func avatar(_ owner: VideoOwner) -> some View {
+        let isFollowing = interactionStore.interactionState.isFollowing
+        return Button {
+            onOpenSpace(owner)
+        } label: {
+            PlaybackDetailOwnerAvatarImage(
+                urlString: owner.face?.normalizedBiliURL(), side: PortraitFeedUploaderRowContent.avatarSide,
+                pixelSize: 120, showsShadow: true, showsBorder: true
+            ).frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(owner.name).accessibilityHint("打开 UP 主的个人空间")
+            .accessibilityValue(isFollowing ? "已关注" : "未关注")
+            .accessibilityIdentifier("ui.player.portraitFeed.uploaderSpace")
+            .overlay(alignment: .bottomTrailing) {
+                if !isFollowing {
+                    Button(action: onFollow) {
+                        ZStack {
+                            Circle().fill(appTintColor)
+                            Image(systemName: "plus").font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
+                        }.frame(width: 17, height: 17)
+                            .overlay { Circle().stroke(Color.black.opacity(0.35), lineWidth: 1) }
+                            .frame(width: 30, height: 30).contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(interactionStore.isMutatingFollow)
+                        .offset(x: 9, y: 9).transition(.scale.combined(with: .opacity))
+                        .accessibilityLabel("关注 \(owner.name)").accessibilityIdentifier("ui.player.portraitFeed.follow")
+                }
+            }
     }
 }
 

@@ -2358,7 +2358,10 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
         return PortraitFeedInteractionColumn(
             store: detailViewModel.interactionRenderStore,
             onLike: { detailViewModel.togglePortraitFeedLike() },
-            onComment: { actions?.showComments() },
+            onComment: {
+                playbackControlsVisibility.cancelAutoHide()
+                detailViewModel.showPortraitFeedComments()
+            },
             onCoin: {
                 playbackControlsVisibility.cancelAutoHide()
                 actions?.showCoinPicker()
@@ -2402,7 +2405,8 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                 onFollow: {
                     playbackControlsVisibility.cancelAutoHide()
                     detailViewModel.followFromPortraitFeed()
-                }))
+                },
+                onOpenSpace: { owner in detailViewModel.portraitFeedDetailActions?.openUploaderSpace(owner) }))
     }
     private var portraitFeedFullscreenToggleOverride: PlayerFullscreenToggleOverride? {
         guard portraitFeedShowsRotateControl else { return nil }
