@@ -318,6 +318,8 @@ struct PlayerPortraitFeedEntry {
     let action: () -> Void
 }
 
+/// Same size as the other round buttons, so the row keeps its width on every iPhone; the label is fixed-size
+/// text that shrinks rather than grows past the circle.
 struct PlayerPortraitFeedEntryButton: View {
     let metrics: PlayerNativeControlMetrics
     let action: () -> Void
@@ -326,12 +328,22 @@ struct PlayerPortraitFeedEntryButton: View {
             Haptics.light()
             action()
         } label: {
-            Text("竖屏").font(metrics.timeFont.weight(.semibold)).lineLimit(1).fixedSize()
-                .padding(.horizontal, 12).frame(height: metrics.controlHeight)
+            Text("竖屏").font(.system(size: max(metrics.iconSize - 3, 11), weight: .bold)).lineLimit(1)
+                .minimumScaleFactor(0.7).padding(.horizontal, 3)
+                .frame(width: metrics.controlHeight, height: metrics.controlHeight)
                 .biliLiquidGlassForeground(shadowOpacity: 0.20)
-        }.biliPlayerCompactGlassCapsule(metrics: metrics)
+        }.biliPlayerCompactGlassCircle(metrics: metrics)
             .accessibilityLabel("竖屏播放").accessibilityHint("全屏竖着播放，上下滑动切换视频")
             .accessibilityIdentifier("ui.player.portraitFeed.enter")
+    }
+}
+
+nonisolated enum PlayerPortraitFeedEntryLayoutPolicy {
+    /// With the extra button the row tightens its gaps, so it fits a 375 pt wide iPhone with the quality and
+    /// subtitle controls showing.
+    static let maximumRowSpacing: CGFloat = 8
+    static func rowSpacing(controlSpacing: CGFloat, showsEntry: Bool) -> CGFloat {
+        showsEntry ? min(controlSpacing, maximumRowSpacing) : controlSpacing
     }
 }
 
@@ -346,9 +358,15 @@ struct PlayerNativeControlButtonRow: View {
     let controlsAccessory, controlsCenterAccessory: AnyView?
     var hidesTimeLabel = false
     let actions: PlayerNativePlaybackControlsActions
+    private var showsPortraitFeedEntry: Bool {
+        canToggleFullscreen && !isFullscreenActive && portraitFeedEntry != nil
+    }
     var body: some View {
         ZStack {
-            HStack(spacing: metrics.controlSpacing) {
+            HStack(
+                spacing: PlayerPortraitFeedEntryLayoutPolicy.rowSpacing(
+                    controlSpacing: metrics.controlSpacing, showsEntry: showsPortraitFeedEntry)
+            ) {
                 if layout.showsPlaybackToggle {
                     PlayerNativeGlassIconButton(systemName: isPlaying ? "pause.fill" : "play.fill",
                         accessibilityLabel: isPlaying ? "暂停" : "播放",
@@ -373,7 +391,7 @@ struct PlayerNativeControlButtonRow: View {
                         accessibilityIdentifier: "ui.player.danmaku.toggle", metrics: metrics,
                         action: actions.onToggleDanmaku)
                 }
-                if canToggleFullscreen, !isFullscreenActive, let portraitFeedEntry {
+                if showsPortraitFeedEntry, let portraitFeedEntry {
                     PlayerPortraitFeedEntryButton(metrics: metrics, action: portraitFeedEntry.action)
                 }
                 if canToggleFullscreen, let fullscreenToggleOverride {

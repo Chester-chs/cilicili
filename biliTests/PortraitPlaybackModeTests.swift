@@ -269,6 +269,43 @@ final class PortraitPlaybackModeTests: XCTestCase {
         XCTAssertEqual(PortraitFeedChromePolicy.videoLift(containerSize: size, aspectRatio: .nan), 0)
         XCTAssertEqual(PortraitFeedChromePolicy.aspectRatio(of: nil), 0)
     }
+    /// Every iPhone portrait width the app runs on, from SE / mini to Pro Max.
+    private let iPhonePortraitSizes: [CGSize] = [
+        CGSize(width: 375, height: 667), CGSize(width: 375, height: 812), CGSize(width: 390, height: 844),
+        CGSize(width: 393, height: 852), CGSize(width: 402, height: 874), CGSize(width: 414, height: 896),
+        CGSize(width: 428, height: 926), CGSize(width: 430, height: 932), CGSize(width: 440, height: 956),
+    ]
+    func testLandscapePictureStaysOnScreenAndAboveTheMiddleOnEveryIPhone() {
+        for size in iPhonePortraitSizes {
+            for ratio: CGFloat in [16.0 / 9.0, 4.0 / 3.0, 2.39, 1.1] {
+                let lift = PortraitFeedChromePolicy.videoLift(containerSize: size, aspectRatio: ratio)
+                let pictureHeight = size.width / ratio
+                let top = (size.height - pictureHeight) / 2 - lift
+                XCTAssertGreaterThan(lift, 0, "\(size) \(ratio)")
+                // Clear of the status bar and the top controls: about 120 pt on notch and Dynamic Island
+                // phones, 80 pt on the home-button SE.
+                let topChrome: CGFloat = size.height >= 812 ? 120 : 80
+                XCTAssertGreaterThan(top, topChrome, "\(size) \(ratio)")
+                XCTAssertLessThan(top + pictureHeight, size.height * 0.75, "\(size) \(ratio)")
+            }
+        }
+    }
+    func testDetailPlayerRowWithPortraitButtonFitsEveryIPhoneWidth() {
+        // The inline row: play, quality + subtitle capsule, spacer, send danmaku, danmaku settings, 竖屏 and
+        // fullscreen (six gaps). The time label sits beside the progress bar, not in this row. The widest quality
+        // labels ("1080P60", "杜比视界") measure under 72 pt with their padding; one extra gap is kept as margin.
+        let widestQualityLabel: CGFloat = 72
+        for size in iPhonePortraitSizes {
+            let metrics = PlayerNativeControlMetrics.adaptive(for: size)
+            let spacing = PlayerPortraitFeedEntryLayoutPolicy.rowSpacing(
+                controlSpacing: metrics.controlSpacing, showsEntry: true)
+            let leadingCapsule = widestQualityLabel + 4 + 0.5 + metrics.controlHeight + 8
+            let buttons = metrics.controlHeight * 5
+            let width = buttons + leadingCapsule + spacing * 7
+            XCTAssertLessThanOrEqual(width, size.width - metrics.horizontalEdgeInset * 2, "\(size)")
+        }
+        XCTAssertEqual(PlayerPortraitFeedEntryLayoutPolicy.rowSpacing(controlSpacing: 12, showsEntry: false), 12)
+    }
     func testLiftNeverMovesThePicturePastTheTop() {
         let size = CGSize(width: 390, height: 420)
         let ratio: CGFloat = 1.06
