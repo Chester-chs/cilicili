@@ -320,8 +320,8 @@ struct PlayerPortraitFeedEntry {
     let action: () -> Void
 }
 
-/// Same size as the other round buttons, so the row keeps its width on every iPhone; the label is fixed-size
-/// text that shrinks rather than grows past the circle.
+/// Same size as the other round buttons, so the row keeps its width on every iPhone. The symbol is the
+/// official client's: four corner brackets around a portrait rectangle.
 struct PlayerPortraitFeedEntryButton: View {
     let metrics: PlayerNativeControlMetrics
     let action: () -> Void
@@ -330,13 +330,35 @@ struct PlayerPortraitFeedEntryButton: View {
             Haptics.light()
             action()
         } label: {
-            Text("竖屏").font(.system(size: max(metrics.iconSize - 3, 11), weight: .bold)).lineLimit(1)
-                .minimumScaleFactor(0.7).padding(.horizontal, 3)
-                .frame(width: metrics.controlHeight, height: metrics.controlHeight)
+            PlayerPortraitFeedEntrySymbol(
+                width: (metrics.iconSize * 0.92).rounded(), height: (metrics.iconSize * 1.2).rounded()
+            ).frame(width: metrics.controlHeight, height: metrics.controlHeight)
                 .biliLiquidGlassForeground(shadowOpacity: 0.20)
         }.biliPlayerCompactGlassCircle(metrics: metrics)
             .accessibilityLabel("竖屏播放").accessibilityHint("全屏竖着播放，上下滑动切换视频")
             .accessibilityIdentifier("ui.player.portraitFeed.enter")
+    }
+}
+
+struct PlayerPortraitFeedEntrySymbol: View {
+    let width, height: CGFloat
+    var body: some View {
+        let arm = min(width, height) * 0.4
+        Path { path in
+            path.move(to: CGPoint(x: 0, y: arm))
+            path.addLine(to: .zero)
+            path.addLine(to: CGPoint(x: arm, y: 0))
+            path.move(to: CGPoint(x: width - arm, y: 0))
+            path.addLine(to: CGPoint(x: width, y: 0))
+            path.addLine(to: CGPoint(x: width, y: arm))
+            path.move(to: CGPoint(x: width, y: height - arm))
+            path.addLine(to: CGPoint(x: width, y: height))
+            path.addLine(to: CGPoint(x: width - arm, y: height))
+            path.move(to: CGPoint(x: arm, y: height))
+            path.addLine(to: CGPoint(x: 0, y: height))
+            path.addLine(to: CGPoint(x: 0, y: height - arm))
+        }.stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+            .frame(width: width, height: height).accessibilityHidden(true)
     }
 }
 
