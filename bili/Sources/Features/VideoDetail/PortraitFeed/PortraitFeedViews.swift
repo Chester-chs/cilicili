@@ -22,6 +22,22 @@ nonisolated enum PortraitFeedChromePolicy {
         let lift = containerSize.height * (0.5 - landscapePictureCenterFraction)
         return max(0, min(lift, (containerSize.height - pictureHeight) / 2))
     }
+    /// Room for the top controls (collapse button row) below the status bar, kept free of danmaku.
+    static let danmakuBandTopChromeHeight: CGFloat = 48
+    static let danmakuBandPictureGap: CGFloat = 6
+    static let danmakuBandMinimumHeight: CGFloat = 28
+    /// The band between the top controls and a landscape picture, where the portrait player runs danmaku so it
+    /// never covers the picture (as in the official client). Nil for square and tall pictures, or when the band
+    /// is too thin for one lane; danmaku then stays over the picture.
+    static func danmakuBand(containerSize: CGSize, aspectRatio: CGFloat, topSafeInset: CGFloat) -> CGRect? {
+        let lift = videoLift(containerSize: containerSize, aspectRatio: aspectRatio)
+        guard lift > 0 else { return nil }
+        let pictureTop = (containerSize.height - containerSize.width / aspectRatio) / 2 - lift
+        let top = max(topSafeInset, 0) + danmakuBandTopChromeHeight
+        let bottom = pictureTop - danmakuBandPictureGap
+        guard bottom - top >= danmakuBandMinimumHeight else { return nil }
+        return CGRect(x: 0, y: top, width: containerSize.width, height: bottom - top)
+    }
     static func aspectRatio(of image: UIImage?) -> CGFloat {
         guard let size = image?.size, size.width > 0, size.height > 0 else { return 0 }
         return size.width / size.height

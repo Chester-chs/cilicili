@@ -343,6 +343,34 @@ final class PortraitPlaybackModeTests: XCTestCase {
         }
         XCTAssertEqual(PlayerPortraitFeedEntryLayoutPolicy.rowSpacing(controlSpacing: 12, showsEntry: false), 12)
     }
+    func testDanmakuRunsInTheBandAboveALandscapePicture() {
+        for size in iPhonePortraitSizes {
+            let topSafeInset: CGFloat = size.height >= 812 ? 59 : 20
+            let ratio: CGFloat = 16.0 / 9.0
+            guard
+                let band = PortraitFeedChromePolicy.danmakuBand(
+                    containerSize: size, aspectRatio: ratio, topSafeInset: topSafeInset)
+            else {
+                XCTFail("no band on \(size)")
+                continue
+            }
+            let lift = PortraitFeedChromePolicy.videoLift(containerSize: size, aspectRatio: ratio)
+            let pictureTop = (size.height - size.width / ratio) / 2 - lift
+            XCTAssertLessThanOrEqual(band.maxY, pictureTop, "\(size)")
+            XCTAssertGreaterThanOrEqual(band.minY, topSafeInset + PortraitFeedChromePolicy.danmakuBandTopChromeHeight)
+            XCTAssertGreaterThanOrEqual(band.height, 56, "at least two lanes on \(size)")
+            XCTAssertEqual(band.width, size.width)
+        }
+    }
+    func testTallAndSquarePicturesKeepDanmakuOverThePicture() {
+        let size = CGSize(width: 390, height: 844)
+        XCTAssertNil(PortraitFeedChromePolicy.danmakuBand(containerSize: size, aspectRatio: 9.0 / 16.0, topSafeInset: 59))
+        XCTAssertNil(PortraitFeedChromePolicy.danmakuBand(containerSize: size, aspectRatio: 1, topSafeInset: 59))
+        // Too thin for a lane: a near-square picture on a short screen.
+        XCTAssertNil(
+            PortraitFeedChromePolicy.danmakuBand(
+                containerSize: CGSize(width: 375, height: 667), aspectRatio: 1.06, topSafeInset: 20))
+    }
     func testLiftNeverMovesThePicturePastTheTop() {
         let size = CGSize(width: 390, height: 420)
         let ratio: CGFloat = 1.06

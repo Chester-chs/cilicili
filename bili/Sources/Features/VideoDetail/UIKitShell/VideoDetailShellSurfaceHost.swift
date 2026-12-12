@@ -3507,9 +3507,20 @@ extension VideoDetailShellSurfaceHost: PortraitFeedPagingPresenting {
             return lift == 0 ? .identity : CGAffineTransform(translationX: 0, y: -lift)
         }
         let pictureTransform = translation(forAspectRatio: state.videoAspectRatio)
-        for view: UIView in [surfaceHostView, playbackTransitionImageView, nativeDanmakuController.containerView]
-        where view.transform != pictureTransform {
+        for view: UIView in [surfaceHostView, playbackTransitionImageView] where view.transform != pictureTransform {
             view.transform = pictureTransform
+        }
+        // Danmaku runs in the band above a landscape picture; otherwise it follows the picture.
+        let topSafeInset = window.map { max(0, $0.safeAreaInsets.top - convert(CGPoint.zero, to: $0).y) } ?? 0
+        let danmakuBand =
+            isActive
+            ? PortraitFeedChromePolicy.danmakuBand(
+                containerSize: bounds.size, aspectRatio: state.videoAspectRatio, topSafeInset: topSafeInset)
+            : nil
+        nativeDanmakuController.setPortraitFeedBand(danmakuBand)
+        let danmakuTransform = danmakuBand == nil ? pictureTransform : .identity
+        if nativeDanmakuController.containerView.transform != danmakuTransform {
+            nativeDanmakuController.containerView.transform = danmakuTransform
         }
         guard let placeholder = portraitFeedPagingViews?.placeholderImageView else { return }
         let coverTransform = translation(forAspectRatio: PortraitFeedChromePolicy.aspectRatio(of: placeholder.image))
@@ -3517,6 +3528,7 @@ extension VideoDetailShellSurfaceHost: PortraitFeedPagingPresenting {
     }
     /// Landscape fullscreen borrows the picture layers, which must not carry the portrait player's lift.
     fileprivate func resetPortraitFeedVideoLift() {
+        nativeDanmakuController.setPortraitFeedBand(nil)
         for view: UIView in [surfaceHostView, playbackTransitionImageView, nativeDanmakuController.containerView]
         where view.transform != .identity {
             view.transform = .identity

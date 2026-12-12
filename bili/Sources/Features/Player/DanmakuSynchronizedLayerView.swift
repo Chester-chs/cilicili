@@ -2138,15 +2138,17 @@ enum DanmakuSharedTextGlyphCache {
     }
     private func resolveLayoutParameters(for configuration: DanmakuOverlayConfiguration) -> SyncLayoutParameters {
         let settings = configuration.settings.normalized
-        let contentFrame = DanmakuVideoViewport.insetContentFrame(
+        let overrideFrame = configuration.contentFrameOverride.map { $0.intersection(bounds) }
+            .flatMap { $0.isNull || $0.height < 1 ? nil : $0 }
+        let contentFrame = overrideFrame ?? DanmakuVideoViewport.insetContentFrame(
             in: bounds, aspectRatio: configuration.videoAspectRatio, topInset: configuration.topInset,
             bottomInset: configuration.bottomInset, settings: settings.danmakuKit)
+        let displayAreaFraction = overrideFrame == nil ? CGFloat(settings.danmakuKit.displayArea.fraction) : 1
         let font = DanmakuRenderPolicy.font(
             for: DanmakuItem(id: "probe", time: 0, mode: 1, fontSize: 25, color: 0xFFFFFF, text: "0"),
             viewportWidth: max(viewportWidth, 1), scale: settings.danmakuKit.fontScale, weight: .regular)
         let laneHeight = max(CGFloat(settings.danmakuKit.trackHeight), font.lineHeight + 8)
-        let scrollLaneCount = max(1,
-            Int((contentFrame.height * CGFloat(settings.danmakuKit.displayArea.fraction)) / laneHeight))
+        let scrollLaneCount = max(1, Int((contentFrame.height * displayAreaFraction) / laneHeight))
         return SyncLayoutParameters(
             laneHeight: laneHeight, scrollLaneCount: scrollLaneCount, staticLaneCount: max(2, scrollLaneCount / 3),
             contentFrame: contentFrame, opacity: CGFloat(min(max(settings.danmakuKit.opacity, 0.25), 1)))
