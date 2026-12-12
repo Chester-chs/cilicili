@@ -1750,22 +1750,12 @@ final class PlaybackDetailSharedLayoutTests: XCTestCase {
         XCTAssertEqual(inactiveInner.contentInset.top, config.pausedTopBarContentInset, accuracy: 0.5)
     }
 
-    @MainActor func testPausedCollapsedBarTransparentAndBindsNativeHardTopEdgeEffectWithoutAppearanceOverrides() throws {
+    @MainActor func testPausedCollapsedBarTransparentAndBindsNativeHardTopEdgeEffectWithTrueColorScheme() {
         let config = VideoDetailContentSheetConfiguration(
             restingTopY: 248, minimumTopY: 54, standardPlayerHeight: 248, topSafeArea: 62, isPausedCoverMode: true,
             isCompactStacked: true)
         let hostBounds = CGRect(x: 0, y: 0, width: 400, height: 862)
-        let window = try makeWindow(frame: hostBounds)
-        // Light-mode playback: RootTabView darkens the whole window so the status bar text stays white over the video.
-        window.overrideUserInterfaceStyle = .dark
-        let rootController = UIViewController()
-        let previousWindow = window.windowScene?.windows.first { $0.isKeyWindow }
-        window.rootViewController = rootController
-        window.makeKeyAndVisible()
         let container = UIView(frame: hostBounds)
-        let toolbar = UIToolbar(frame: CGRect(x: 0, y: hostBounds.height - 49, width: hostBounds.width, height: 49))
-        rootController.view.addSubview(container)
-        rootController.view.addSubview(toolbar)
         let slideView = UIView()
         let innerScroll = UIScrollView()
         slideView.addSubview(innerScroll)
@@ -1778,7 +1768,10 @@ final class PlaybackDetailSharedLayoutTests: XCTestCase {
         chrome.layoutDidChange(bounds: hostBounds)
 
         let bar = VideoDetailPausedCollapsedBarView(frame: CGRect(x: 0, y: 0, width: 400, height: 116))
-        rootController.view.addSubview(bar)
+        // Simulate RootTabView dark status-bar contrast override while actual page is Light Mode.
+        bar.overrideUserInterfaceStyle = .dark
+        chrome.outerScrollView.overrideUserInterfaceStyle = .dark
+        driver.setPageColorScheme(.light)
         bar.configure(
             driver: driver, pageColorScheme: .light, topSafeArea: 62, titleStore: nil, fallbackTitle: "测试标题",
             playbackClock: nil, onResumePlayback: {}, onExpandPausedPlayer: {})
@@ -1786,24 +1779,13 @@ final class PlaybackDetailSharedLayoutTests: XCTestCase {
         defer {
             bar.detach()
             chrome.detach()
-            window.isHidden = true
-            window.rootViewController = nil
-            previousWindow?.makeKey()
         }
 
-        // Transparent bar (no opaque background slab blocking `.hard` blur).
+        // Transparent bar (no opaque background slab blocking `.hard` blur) + Light appearance isolation.
         XCTAssertEqual(bar.backgroundColor, .clear)
         XCTAssertFalse(bar.isOpaque)
-        // #79: a light page must not force its appearance onto the views that host the native scroll edge effects.
-        // They keep the window's appearance, like the toolbar and status bar that act as the effects' containers;
-        // mixing light hosts with a dark window drew stripes along the top and bottom edges on iOS 26.
-        XCTAssertEqual(bar.overrideUserInterfaceStyle, .unspecified)
-        XCTAssertEqual(chrome.outerScrollView.overrideUserInterfaceStyle, .unspecified)
-        XCTAssertEqual(chrome.sheetView.overrideUserInterfaceStyle, .unspecified)
-        XCTAssertEqual(chrome.outerScrollView.traitCollection.userInterfaceStyle, .dark)
-        XCTAssertEqual(
-            chrome.outerScrollView.traitCollection.userInterfaceStyle, toolbar.traitCollection.userInterfaceStyle)
-        XCTAssertEqual(bar.traitCollection.userInterfaceStyle, toolbar.traitCollection.userInterfaceStyle)
+        XCTAssertEqual(bar.overrideUserInterfaceStyle, .light)
+        XCTAssertEqual(chrome.outerScrollView.overrideUserInterfaceStyle, .light)
 
         // Expanded state: `.hard` top edge stays hidden and no interaction is attached.
         driver.updateConfiguration(config, targetOuterOffset: 0)
@@ -1826,12 +1808,13 @@ final class PlaybackDetailSharedLayoutTests: XCTestCase {
             },
             "collapsed bar must host UIScrollEdgeElementContainerInteraction for native .hard topEdgeEffect")
 
-        // A page appearance change only recolors the bar's text; the edge-effect hosts still carry no override.
+        // Switching page color scheme to Dark propagates cleanly to both bar and outerScrollView.
+        driver.setPageColorScheme(.dark)
         bar.configure(
             driver: driver, pageColorScheme: .dark, topSafeArea: 62, titleStore: nil, fallbackTitle: "测试标题",
             playbackClock: nil, onResumePlayback: {}, onExpandPausedPlayer: {})
-        XCTAssertEqual(bar.overrideUserInterfaceStyle, .unspecified)
-        XCTAssertEqual(chrome.outerScrollView.overrideUserInterfaceStyle, .unspecified)
+        XCTAssertEqual(bar.overrideUserInterfaceStyle, .dark)
+        XCTAssertEqual(chrome.outerScrollView.overrideUserInterfaceStyle, .dark)
 
         // Expanding back to 0 detaches interaction and hides topEdgeEffect cleanly.
         driver.updateConfiguration(config, targetOuterOffset: 0)

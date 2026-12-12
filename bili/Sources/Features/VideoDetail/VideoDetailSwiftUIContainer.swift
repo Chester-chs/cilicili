@@ -496,6 +496,7 @@ struct VideoRotationFrameReportFloatingWindow: View {
             && videoAspectRatio < AppSheetSizingPolicy.portraitVideoAspectThreshold
     }
     func updatePageColorScheme(_ colorScheme: ColorScheme) {
+        contentState.sheetDriver.setPageColorScheme(colorScheme)
         if pageColorScheme != colorScheme { pageColorScheme = colorScheme }
     }
     func updateNavigationHistory(_ history: NavigationHistoryContext?) {
@@ -1918,6 +1919,9 @@ struct VideoRotationFrameReportFloatingWindow: View {
         super.viewDidLoad()
         view.backgroundColor = .clear
         addChild(hostingController)
+        if let pageScheme = contentModel.pageColorScheme {
+            hostingController.overrideUserInterfaceStyle = pageScheme == .dark ? .dark : .light
+        }
         hostingController.safeAreaRegions = []
         hostingController.view.backgroundColor = .clear
         hostingController.view.translatesAutoresizingMaskIntoConstraints = false
@@ -2090,8 +2094,11 @@ struct VideoRotationFrameReportFloatingWindow: View {
     }
     func updateNavigateBackAction(_ action: @escaping () -> Void) { onNavigateBack = action }
     func updatePageColorScheme(_ colorScheme: ColorScheme) {
-        // The page appearance reaches SwiftUI through `appContentColorScheme`; the hosting controller keeps its
-        // inherited appearance so the native scroll edge effects inside match the window around them (#79).
+        let style: UIUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+        if isViewLoaded, hostingController.overrideUserInterfaceStyle != style {
+            hostingController.overrideUserInterfaceStyle = style
+        }
+        contentModel.contentState.sheetDriver.setPageColorScheme(colorScheme)
         guard contentModel.pageColorScheme != colorScheme else { return }
         if isViewLoaded {
             DispatchQueue.main.async { [weak self] in
