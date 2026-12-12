@@ -20,10 +20,10 @@ struct DanmakuSyncLaneAllocator {
     private(set) var topFreeAt: [Double]
     private(set) var bottomFreeAt: [Double]
     private var scrollingCursor = 0
-    init(laneCount: Int) {
+    init(laneCount: Int, staticLaneCount: Int? = nil) {
         let resolvedCount = max(1, laneCount)
         scrollingFreeAt = Array(repeating: 0, count: resolvedCount)
-        let staticCount = max(resolvedCount / 3, 2)
+        let staticCount = max(1, staticLaneCount ?? max(resolvedCount / 3, 2))
         topFreeAt = Array(repeating: 0, count: staticCount)
         bottomFreeAt = Array(repeating: 0, count: staticCount)
     }
@@ -1862,7 +1862,8 @@ enum DanmakuSharedTextGlyphCache {
         activeEntries.removeAll()
         debugLastPassBusyCount = 0
         lastRemappedParameters = nil
-        laneAllocator = DanmakuSyncLaneAllocator(laneCount: max(1, layoutParameters?.scrollLaneCount ?? 14))
+        laneAllocator = DanmakuSyncLaneAllocator(
+            laneCount: layoutParameters?.scrollLaneCount ?? 14, staticLaneCount: layoutParameters?.staticLaneCount)
         updateSmartMaskActivity()
     }
     private func recycleLayer(_ layer: DanmakuSyncBulletLayer) {
@@ -1889,7 +1890,8 @@ enum DanmakuSharedTextGlyphCache {
         }
     }
     private func rebuildAllocatorFromActiveEntries(parameters: SyncLayoutParameters) {
-        var nextAllocator = DanmakuSyncLaneAllocator(laneCount: max(1, parameters.scrollLaneCount))
+        var nextAllocator = DanmakuSyncLaneAllocator(
+            laneCount: parameters.scrollLaneCount, staticLaneCount: parameters.staticLaneCount)
         let canvasWidth = max(viewportWidth, 1)
         for entry in activeEntries {
             let duration = max(0.001, entry.endTime - entry.startTime)
@@ -2149,8 +2151,12 @@ enum DanmakuSharedTextGlyphCache {
             viewportWidth: max(viewportWidth, 1), scale: settings.danmakuKit.fontScale, weight: .regular)
         let laneHeight = max(CGFloat(settings.danmakuKit.trackHeight), font.lineHeight + 8)
         let scrollLaneCount = max(1, Int((contentFrame.height * displayAreaFraction) / laneHeight))
+        // A short portrait band can fit only one lane. Keep the classic two-lane minimum elsewhere.
+        let preferredStaticCount = max(2, scrollLaneCount / 3)
+        let staticCount = overrideFrame == nil ? preferredStaticCount : min(preferredStaticCount, scrollLaneCount)
         return SyncLayoutParameters(
-            laneHeight: laneHeight, scrollLaneCount: scrollLaneCount, staticLaneCount: max(2, scrollLaneCount / 3),
+            laneHeight: overrideFrame == nil ? laneHeight : min(laneHeight, contentFrame.height),
+            scrollLaneCount: scrollLaneCount, staticLaneCount: staticCount,
             contentFrame: contentFrame, opacity: CGFloat(min(max(settings.danmakuKit.opacity, 0.25), 1)))
     }
     private func reconcileActiveEntriesForFilterPolicyChange(
@@ -2172,7 +2178,8 @@ enum DanmakuSharedTextGlyphCache {
         }
     }
     private func rebuildAllocatorIfNeeded(parameters: SyncLayoutParameters) {
-        laneAllocator = DanmakuSyncLaneAllocator(laneCount: max(1, parameters.scrollLaneCount))
+        laneAllocator = DanmakuSyncLaneAllocator(
+            laneCount: parameters.scrollLaneCount, staticLaneCount: parameters.staticLaneCount)
     }
     private func applyContainerOpacity(parameters: SyncLayoutParameters) {
         CATransaction.begin()
