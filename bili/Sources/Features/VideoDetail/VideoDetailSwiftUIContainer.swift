@@ -1920,8 +1920,9 @@ struct VideoRotationFrameReportFloatingWindow: View {
         view.backgroundColor = .clear
         addChild(hostingController)
         if let pageScheme = contentModel.pageColorScheme {
-            hostingController.overrideUserInterfaceStyle = pageScheme == .dark ? .dark : .light
+            hostingController.overrideUserInterfaceStyle = diagnosticsHostingStyle(for: pageScheme)  // ISSUE79-DIAG
         }
+        VideoDetailEdgeEffectDiagnostics.shared.register(container: self)  // ISSUE79-DIAG
         hostingController.safeAreaRegions = []
         hostingController.view.backgroundColor = .clear
         hostingController.view.translatesAutoresizingMaskIntoConstraints = false
@@ -2094,7 +2095,7 @@ struct VideoRotationFrameReportFloatingWindow: View {
     }
     func updateNavigateBackAction(_ action: @escaping () -> Void) { onNavigateBack = action }
     func updatePageColorScheme(_ colorScheme: ColorScheme) {
-        let style: UIUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+        let style = diagnosticsHostingStyle(for: colorScheme)  // ISSUE79-DIAG (original: light/dark from colorScheme)
         if isViewLoaded, hostingController.overrideUserInterfaceStyle != style {
             hostingController.overrideUserInterfaceStyle = style
         }
@@ -3448,5 +3449,31 @@ extension VideoDetailRotationBridgeViewController: UIGestureRecognizerDelegate {
             return isSystemBackGesture(gestureRecognizer) && isSystemBackGesture(otherGestureRecognizer)
         }
         return false
+    }
+}
+
+// MARK: - ISSUE79-DIAG (fork-only diagnostics for Rone89/cilicili#79, never merge upstream)
+
+extension VideoDetailSwiftUIContainerViewController {
+    /// F1 drops the Build 816 page-wide override so the hosting controller inherits its appearance like v2.1 did.
+    func diagnosticsHostingStyle(for colorScheme: ColorScheme) -> UIUserInterfaceStyle {
+        if VideoDetailEdgeEffectDiagnostics.shared.options.revertsPageAppearanceOverrides { return .unspecified }
+        return colorScheme == .dark ? .dark : .light
+    }
+
+    func applyDiagnosticsHostingAppearance() {
+        guard isViewLoaded else { return }
+        let style: UIUserInterfaceStyle
+        if let pageScheme = contentModel.pageColorScheme {
+            style = diagnosticsHostingStyle(for: pageScheme)
+        } else if VideoDetailEdgeEffectDiagnostics.shared.options.revertsPageAppearanceOverrides {
+            style = .unspecified
+        } else {
+            return
+        }
+        if hostingController.overrideUserInterfaceStyle != style {
+            hostingController.overrideUserInterfaceStyle = style
+            VideoDetailEdgeEffectDiagnostics.shared.log("页面外观覆盖 → \(VideoDetailEdgeEffectDiagnostics.describe(style))")
+        }
     }
 }

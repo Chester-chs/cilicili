@@ -272,6 +272,7 @@ struct VideoDetailScrollAdjustment: Equatable {
         return view.window != nil && !view.isHidden && scrollView.bottomEdgeEffect.style == .soft
             && !scrollView.bottomEdgeEffect.isHidden
     }
+    var boundContainerView: UIView? { interaction?.view }  // ISSUE79-DIAG
     func update(scrollView: UIScrollView, container: UIView?, enabled: Bool, isActiveContent: Bool = true) {
         guard enabled, let container else {
             detach()
@@ -284,24 +285,41 @@ struct VideoDetailScrollAdjustment: Equatable {
             originalHidden = scrollView.bottomEdgeEffect.isHidden
         }
         if scrollView.bottomEdgeEffect.style != .soft { scrollView.bottomEdgeEffect.style = .soft }
-        if scrollView.bottomEdgeEffect.isHidden { scrollView.bottomEdgeEffect.isHidden = false }
+        // ISSUE79-DIAG: original behaviour keeps the inactive tab's effect visible; E2 hides it instead.
+        let hidesForInactiveTab =
+            !isActiveContent && VideoDetailEdgeEffectDiagnostics.shared.options.hidesInactiveTabEffects
+        if scrollView.bottomEdgeEffect.isHidden != hidesForInactiveTab {
+            scrollView.bottomEdgeEffect.isHidden = hidesForInactiveTab
+        }
         guard isActiveContent else {
             detachScrollEdgeInteraction(&interaction)
+            VideoDetailEdgeEffectDiagnostics.shared.recordEdgeState(
+                scrollView: scrollView, edge: .bottom, container: nil, reason: "非活跃Tab")
             return
         }
-        if interaction?.view === container { return }
+        if interaction?.view === container {
+            VideoDetailEdgeEffectDiagnostics.shared.recordEdgeState(
+                scrollView: scrollView, edge: .bottom, container: container, reason: "保持")
+            return
+        }
         detachScrollEdgeInteraction(&interaction)
         let next = UIScrollEdgeElementContainerInteraction()
         next.scrollView = scrollView
         next.edge = .bottom
         container.addInteraction(next)
         interaction = next
+        VideoDetailEdgeEffectDiagnostics.shared.recordEdgeState(
+            scrollView: scrollView, edge: .bottom, container: container, reason: "绑定")
     }
     func detach() {
         detachScrollEdgeInteraction(&interaction)
         if let scrollView, let originalStyle {
             scrollView.bottomEdgeEffect.style = originalStyle
             scrollView.bottomEdgeEffect.isHidden = originalHidden
+        }
+        if let scrollView {  // ISSUE79-DIAG
+            VideoDetailEdgeEffectDiagnostics.shared.recordEdgeState(
+                scrollView: scrollView, edge: .bottom, container: nil, reason: "解绑")
         }
         scrollView = nil
         originalStyle = nil
@@ -326,25 +344,45 @@ struct VideoDetailScrollAdjustment: Equatable {
         guard enabled else {
             detachScrollEdgeInteraction(&interaction)
             if !scrollView.topEdgeEffect.isHidden { scrollView.topEdgeEffect.isHidden = true }
+            VideoDetailEdgeEffectDiagnostics.shared.recordEdgeState(
+                scrollView: scrollView, edge: .top, container: nil, reason: "关闭")
             return
         }
-        if scrollView.topEdgeEffect.style != .hard { scrollView.topEdgeEffect.style = .hard }
-        if scrollView.topEdgeEffect.isHidden { scrollView.topEdgeEffect.isHidden = false }
+        // ISSUE79-DIAG: original style is .hard; E3 switches it. E2 hides the inactive tab's effect.
+        let targetStyle = VideoDetailEdgeEffectDiagnostics.shared.options.topStyle.effectStyle
+        if scrollView.topEdgeEffect.style != targetStyle { scrollView.topEdgeEffect.style = targetStyle }
+        let hidesForInactiveTab =
+            !isActiveContent && VideoDetailEdgeEffectDiagnostics.shared.options.hidesInactiveTabEffects
+        if scrollView.topEdgeEffect.isHidden != hidesForInactiveTab {
+            scrollView.topEdgeEffect.isHidden = hidesForInactiveTab
+        }
         guard isActiveContent, let container else {
             detachScrollEdgeInteraction(&interaction)
+            VideoDetailEdgeEffectDiagnostics.shared.recordEdgeState(
+                scrollView: scrollView, edge: .top, container: nil, reason: isActiveContent ? "无容器" : "非活跃Tab")
             return
         }
-        if interaction?.view === container, interaction?.scrollView === scrollView { return }
+        if interaction?.view === container, interaction?.scrollView === scrollView {
+            VideoDetailEdgeEffectDiagnostics.shared.recordEdgeState(
+                scrollView: scrollView, edge: .top, container: container, reason: "保持")
+            return
+        }
         detachScrollEdgeInteraction(&interaction)
         let next = UIScrollEdgeElementContainerInteraction()
         next.scrollView = scrollView
         next.edge = .top
         container.addInteraction(next)
         interaction = next
+        VideoDetailEdgeEffectDiagnostics.shared.recordEdgeState(
+            scrollView: scrollView, edge: .top, container: container, reason: "绑定")
     }
     func detach() {
         detachScrollEdgeInteraction(&interaction)
         if let scrollView, !scrollView.topEdgeEffect.isHidden { scrollView.topEdgeEffect.isHidden = true }
+        if let scrollView {  // ISSUE79-DIAG
+            VideoDetailEdgeEffectDiagnostics.shared.recordEdgeState(
+                scrollView: scrollView, edge: .top, container: nil, reason: "解绑")
+        }
         scrollView = nil
     }
 }
