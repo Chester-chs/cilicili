@@ -832,8 +832,13 @@ import UIKit
         pageColorScheme = colorScheme
         let style: UIUserInterfaceStyle =
             colorScheme.map { $0 == .dark ? .dark : .light } ?? .unspecified
-        if outerScrollView.overrideUserInterfaceStyle != style {
-            outerScrollView.overrideUserInterfaceStyle = style
+        // ISSUE79-DIAG: E1 lets the scroll view hosting the edge effects follow its toolbar container's appearance,
+        // while sheetView keeps the page appearance so the content itself does not change.
+        let hostStyle = diagnosticsHostStyle(pageStyle: style)
+        if outerScrollView.overrideUserInterfaceStyle != hostStyle {
+            outerScrollView.overrideUserInterfaceStyle = hostStyle
+            VideoDetailEdgeEffectDiagnostics.shared.log(
+                "宿主外观 [\(diagnosticsTabTitle)] → \(VideoDetailEdgeEffectDiagnostics.describe(hostStyle))")
         }
         if sheetView.overrideUserInterfaceStyle != style {
             sheetView.overrideUserInterfaceStyle = style
@@ -865,6 +870,7 @@ import UIKit
         outerScrollView.addSubview(sheetView)
         slideView.translatesAutoresizingMaskIntoConstraints = true
         sheetView.addSubview(slideView)
+        VideoDetailEdgeEffectDiagnostics.shared.register(chrome: self)  // ISSUE79-DIAG
     }
     func setActiveTab(_ isActive: Bool) {
         let changed = isActiveTab != isActive
@@ -874,6 +880,8 @@ import UIKit
         }
         if !isActive { resetGestureTracking() } else { flushDeferredInactiveSyncIfNeeded() }
         if changed {
+            VideoDetailEdgeEffectDiagnostics.shared.log(  // ISSUE79-DIAG
+                "Tab [\(diagnosticsTabTitle)] → \(isActive ? "活跃" : "非活跃")")
             refreshTopEdgeEffectBinding(force: true)
             refreshBottomEdgeEffectBinding(force: true)
         }
@@ -887,7 +895,8 @@ import UIKit
         }
     }
     func refreshBottomEdgeEffectBinding(force: Bool = false) {
-        let shouldEnable = bottomEdgeBlurEnabled
+        let diagnosticsOptions = VideoDetailEdgeEffectDiagnostics.shared.options  // ISSUE79-DIAG
+        let shouldEnable = bottomEdgeBlurEnabled && diagnosticsOptions.bottomEnabled
         guard outerScrollView.window != nil else {
             if !shouldEnable {
                 bottomEdgeBinding.detach()
@@ -900,7 +909,8 @@ import UIKit
         let needsActiveRebind = shouldEnable && isActiveTab && !bottomEdgeBinding.isBoundToVisibleContainer
         let needsInactiveStyleRestore =
             shouldEnable && !isActiveTab
-            && (outerScrollView.bottomEdgeEffect.style != .soft || outerScrollView.bottomEdgeEffect.isHidden)
+            && (outerScrollView.bottomEdgeEffect.style != .soft
+                || outerScrollView.bottomEdgeEffect.isHidden != diagnosticsOptions.hidesInactiveTabEffects)
         guard
             force || shouldEnable != lastBottomEdgeEnabled || isActiveTab != lastBottomEdgeActiveTab
                 || needsActiveRebind || needsInactiveStyleRestore
@@ -963,6 +973,7 @@ import UIKit
         driver?.unregister(chrome: self)
         driver = nil
         outerScrollView.delegate = nil
+        VideoDetailEdgeEffectDiagnostics.shared.unregister(chrome: self)  // ISSUE79-DIAG
     }
     func layoutDidChange(bounds: CGRect) {
         guard bounds.width > 0, bounds.height > 0 else { return }
@@ -975,6 +986,14 @@ import UIKit
     }
     func apply(configuration next: VideoDetailContentSheetConfiguration, outerOffset: CGFloat) {
         let clamped = min(max(outerOffset, 0), next.maxTravel)
+        if configuration.isPausedCoverMode != next.isPausedCoverMode
+            || abs(configuration.maxTravel - next.maxTravel) > 0.5
+        {  // ISSUE79-DIAG
+            VideoDetailEdgeEffectDiagnostics.shared.log(
+                "配置 [\(diagnosticsTabTitle)] \(next.isPausedCoverMode ? "暂停" : "播放") "
+                    + "maxTravel=\(VideoDetailEdgeEffectDiagnostics.format(next.maxTravel)) "
+                    + "紧凑=\(next.isCompactStacked) 活跃=\(isActiveTab)")
+        }
         configuration = next
         currentOuterOffset = clamped
         if next.maxTravel <= 0.5 { isSheetHeightPinnedToMaxTravel = false }
@@ -1016,6 +1035,7 @@ import UIKit
         let shouldEnable =
             configuration.isCompactStacked && configuration.isPausedCoverMode
             && (lastTopEdgeEnabled ? ratio >= 0.85 : ratio >= 0.98)
+            && VideoDetailEdgeEffectDiagnostics.shared.options.topEnabled  // ISSUE79-DIAG
         if outerScrollView.backgroundColor != .clear { outerScrollView.backgroundColor = .clear }
         let preferredContainer: UIView?
         if shouldEnable, isActiveTab {
@@ -1033,6 +1053,10 @@ import UIKit
             shouldEnable && isActiveTab && topEdgeBinding.boundContainerView !== preferredContainer
         guard force || shouldEnable != lastTopEdgeEnabled || isActiveTab != lastTopEdgeActiveTab || containerChanged
         else { return }
+        if shouldEnable != lastTopEdgeEnabled {  // ISSUE79-DIAG
+            VideoDetailEdgeEffectDiagnostics.shared.log(
+                "顶部阈值 [\(diagnosticsTabTitle)] → \(shouldEnable ? "开" : "关") 比例=\(String(format: "%.3f", Double(ratio)))")
+        }
         lastTopEdgeEnabled = shouldEnable
         lastTopEdgeActiveTab = isActiveTab
         cachedTopEdgeContainer = preferredContainer
@@ -1043,6 +1067,7 @@ import UIKit
     var isOuterPinnedAtTopForInnerScrollForTesting: Bool { outerPinnedAtTopForInnerScroll }
     @discardableResult func coordinateInnerDidScroll(_ scrollView: UIScrollView) -> Bool {
         guard !isSyncingInner else { return true }
+        VideoDetailEdgeEffectDiagnostics.shared.noteScroll(from: self)  // ISSUE79-DIAG
         let maxTravel = configuration.maxTravel
         guard maxTravel > 0.5 else { return false }
         if driver?.isAnimating == true {
@@ -1107,6 +1132,7 @@ import UIKit
         }
     }
     func handleInnerWillBeginDragging(_ scrollView: UIScrollView) {
+        VideoDetailEdgeEffectDiagnostics.shared.noteScrollPhase("内层开始拖动", from: self)  // ISSUE79-DIAG
         driver?.cancelActiveAnimation()
         beginScrollTracking(outerOffsetY: outerScrollView.contentOffset.y, innerScrollView: scrollView)
     }
@@ -1116,14 +1142,17 @@ import UIKit
         setSheetHeightPinnedToMaxTravel(false)
         refreshTopEdgeEffectBinding(force: false)
         driver?.setScrollInteracting(false)
+        VideoDetailEdgeEffectDiagnostics.shared.noteScrollPhase("内层滚动结束", from: self)  // ISSUE79-DIAG
     }
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        VideoDetailEdgeEffectDiagnostics.shared.noteScrollPhase("外层开始拖动", from: self)  // ISSUE79-DIAG
         driver?.cancelActiveAnimation()
         driver?.setScrollInteracting(true)
         beginScrollTracking(outerOffsetY: scrollView.contentOffset.y, innerScrollView: innerScrollView)
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !isSyncingOuter else { return }
+        VideoDetailEdgeEffectDiagnostics.shared.noteScroll(from: self)  // ISSUE79-DIAG
         let maxTravel = configuration.maxTravel
         guard maxTravel > 0.5 else {
             if abs(scrollView.contentOffset.y) > 0.01 {
@@ -1237,6 +1266,7 @@ import UIKit
         setSheetHeightPinnedToMaxTravel(false)
         refreshTopEdgeEffectBinding(force: false)
         driver?.setScrollInteracting(false)
+        VideoDetailEdgeEffectDiagnostics.shared.noteScrollPhase("外层滚动结束", from: self)  // ISSUE79-DIAG
     }
     private func resetGestureTracking() {
         outerPinnedAtTopForInnerScroll = false
@@ -1304,10 +1334,85 @@ import UIKit
         guard targetSheetFrame != lastAppliedSheetFrame else { return }
         lastAppliedSheetFrame = targetSheetFrame
         sheetView.frame = targetSheetFrame
+        VideoDetailEdgeEffectDiagnostics.shared.noteSheetFrameUpdate(  // ISSUE79-DIAG
+            targetSheetFrame, displayScale: outerScrollView.traitCollection.displayScale, from: self)
         if let slideView {
             slideView.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: sheetHeight)
             slideView.center = CGPoint(x: bounds.width / 2, y: sheetHeight / 2)
         }
+    }
+}
+
+// MARK: - ISSUE79-DIAG (fork-only diagnostics for Rone89/cilicili#79, never merge upstream)
+
+extension VideoDetailNestedSheetChrome {
+    var diagnosticsTabTitle: String { innerScrollView is UITableView ? "评论" : "简介" }
+    var isDiagnosticsActiveTab: Bool { isActiveTab }
+    var diagnosticsWindow: UIWindow? { outerScrollView.window }
+    var diagnosticsInnerScrollView: UIScrollView? { innerScrollView }
+    var isDiagnosticsOnScreen: Bool { outerScrollView.window != nil && !outerScrollView.isHidden }
+
+    var diagnosticsNavigationController: UINavigationController? {
+        var responder: UIResponder? = outerScrollView
+        while let current = responder {
+            if let controller = current as? UIViewController { return controller.navigationController }
+            responder = current.next
+        }
+        return nil
+    }
+
+    func diagnosticsHostStyle(pageStyle: UIUserInterfaceStyle) -> UIUserInterfaceStyle {
+        guard VideoDetailEdgeEffectDiagnostics.shared.options.hostAppearance == .followToolbar,
+            let toolbar = cachedToolbar ?? VideoDetailBottomEdgeEffectBinding.toolbarTarget(from: outerScrollView)?.toolbar
+        else { return pageStyle }
+        let toolbarStyle = toolbar.traitCollection.userInterfaceStyle
+        return toolbarStyle == .unspecified ? pageStyle : toolbarStyle
+    }
+
+    func applyDiagnosticsOptionsChange() {
+        setPageColorScheme(pageColorScheme)
+        refreshTopEdgeEffectBinding(force: true)
+        refreshBottomEdgeEffectBinding(force: true)
+    }
+
+    func reapplyDiagnosticsHostAppearance() {
+        setPageColorScheme(pageColorScheme)
+    }
+
+    func diagnosticsSnapshot() -> VideoDetailEdgeDiagChromeSnapshot {
+        let describe: (UIUserInterfaceStyle) -> String = { VideoDetailEdgeEffectDiagnostics.describe($0) }
+        let toolbar = cachedToolbar ?? VideoDetailBottomEdgeEffectBinding.toolbarTarget(from: outerScrollView)?.toolbar
+        let innerOffset = innerScrollView.map { $0.contentOffset.y + $0.contentInset.top } ?? 0
+        let layers: [CALayer?] = [outerScrollView.layer, sheetView.layer, slideView?.layer]
+        let animationCount = layers.compactMap { $0 }.reduce(0) { $0 + ($1.animationKeys()?.count ?? 0) }
+        let collapsedBarState: String
+        if let bar = driver?.topEdgeContainerView {
+            collapsedBarState = bar.isHidden ? "隐藏" : "显示a\(String(format: "%.2f", Double(bar.alpha)))"
+        } else {
+            collapsedBarState = "无"
+        }
+        return VideoDetailEdgeDiagChromeSnapshot(
+            tabTitle: diagnosticsTabTitle,
+            isActiveTab: isActiveTab,
+            isPausedCoverMode: configuration.isPausedCoverMode,
+            maxTravel: configuration.maxTravel,
+            outerOffset: outerScrollView.contentOffset.y,
+            collapsedRatio: configuration.collapsedHeaderRatio(forOuterOffset: currentOuterOffset),
+            innerVirtualOffset: innerOffset,
+            topStyle: VideoDetailEdgeEffectDiagnostics.describe(outerScrollView.topEdgeEffect.style),
+            topHidden: outerScrollView.topEdgeEffect.isHidden,
+            topContainer: VideoDetailEdgeEffectDiagnostics.describeContainer(topEdgeBinding.boundContainerView),
+            bottomStyle: VideoDetailEdgeEffectDiagnostics.describe(outerScrollView.bottomEdgeEffect.style),
+            bottomHidden: outerScrollView.bottomEdgeEffect.isHidden,
+            bottomContainer: VideoDetailEdgeEffectDiagnostics.describeContainer(bottomEdgeBinding.boundContainerView),
+            hostStyle: describe(outerScrollView.traitCollection.userInterfaceStyle),
+            toolbarStyle: toolbar.map { describe($0.traitCollection.userInterfaceStyle) } ?? "无",
+            windowStyle: outerScrollView.window.map { describe($0.traitCollection.userInterfaceStyle) } ?? "无",
+            collapsedBarState: collapsedBarState,
+            layerAnimationCount: animationCount,
+            isOnScreen: isDiagnosticsOnScreen,
+            isDriverInteracting: driver?.isScrollInteracting ?? false,
+            isDriverAnimating: driver?.isAnimating ?? false)
     }
 }
 
