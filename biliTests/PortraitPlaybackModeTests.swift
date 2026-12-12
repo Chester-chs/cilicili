@@ -71,48 +71,6 @@ final class PortraitPlaybackModeTests: XCTestCase {
             XCTAssertEqual(runtime.portraitFeedControlsPinned, pinned)
         }
     }
-    @MainActor func testPortraitCommentReadabilityDefaultsOnAndPersistsSeparatelyFromPinnedControls() throws {
-        let suite = "PortraitPlaybackModeTests.readability.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = LibraryStore(userDefaults: defaults)
-        XCTAssertTrue(store.portraitCommentReadabilityEnabled)
-        store.setPortraitCommentReadabilityEnabled(false)
-        let restored = LibraryStore(userDefaults: defaults)
-        XCTAssertFalse(restored.portraitCommentReadabilityEnabled)
-        XCTAssertTrue(restored.portraitFeedControlsPinned)
-        let archive = SettingsBackupService.exportArchive(from: defaults)
-        XCTAssertEqual(archive.entries["cc.bili.videoDetail.portraitCommentReadabilityEnabled.v1"], .bool(false))
-        restored.setPortraitFeedControlsPinned(false)
-        restored.setPortraitCommentReadabilityEnabled(true)
-        let reopened = LibraryStore(userDefaults: defaults)
-        XCTAssertTrue(reopened.portraitCommentReadabilityEnabled)
-        XCTAssertFalse(reopened.portraitFeedControlsPinned)
-    }
-    @MainActor func testPortraitCommentReadabilityAndPinnedControlsUpdateIndependentlyAtRuntime() async throws {
-        let suite = "PortraitPlaybackModeTests.readabilityRuntime.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = LibraryStore(userDefaults: defaults)
-        let runtime = VideoDetailRuntimeSettingsStore()
-        XCTAssertTrue(runtime.portraitCommentReadabilityEnabled)
-        store.setPortraitCommentReadabilityEnabled(false)
-        runtime.bind(store)
-        XCTAssertFalse(runtime.portraitCommentReadabilityEnabled)
-        XCTAssertTrue(runtime.portraitFeedControlsPinned)
-        for (readability, pinned) in [(false, false), (true, false), (true, true), (false, true)] {
-            if store.portraitFeedControlsPinned != pinned {
-                store.setPortraitFeedControlsPinned(pinned)
-            } else {
-                store.setPortraitCommentReadabilityEnabled(readability)
-            }
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                DispatchQueue.main.async { continuation.resume() }
-            }
-            XCTAssertEqual(runtime.portraitCommentReadabilityEnabled, readability)
-            XCTAssertEqual(runtime.portraitFeedControlsPinned, pinned)
-        }
-    }
     func testUploaderRowShowsUploaderFollowersAndTitle() {
         let owner = VideoOwner(mid: 7, name: "UP", face: nil)
         let full = PortraitFeedUploaderRowContent(owner: owner, fanCountText: "粉丝 1.2万", title: "  标题  ")

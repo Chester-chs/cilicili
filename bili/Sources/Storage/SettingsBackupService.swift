@@ -252,7 +252,6 @@ struct VideoDetailRuntimeSettingsSnapshot: Equatable {
     var showsNetworkDiagnosticsButton = false
     var showsPinnedProgressBar = false
     var portraitFeedControlsPinned = LibraryStore.defaultPortraitFeedControlsPinned
-    var portraitCommentReadabilityEnabled = LibraryStore.defaultPortraitCommentReadabilityEnabled
     var preferredVideoQuality: Int? = LibraryStore.defaultPreferredVideoQuality
     var effectivePlaybackCDNPreference: PlaybackCDNPreference = .automatic
     var minimizesTabBarOnScroll = true
@@ -284,7 +283,6 @@ struct VideoDetailRuntimeSettingsSnapshot: Equatable {
                 showsNetworkDiagnosticsButton: store.showsVideoDetailNetworkDiagnosticsButton,
                 showsPinnedProgressBar: store.showsVideoDetailPinnedProgressBar,
                 portraitFeedControlsPinned: store.portraitFeedControlsPinned,
-                portraitCommentReadabilityEnabled: store.portraitCommentReadabilityEnabled,
                 preferredVideoQuality: store.effectivePreferredVideoQuality,
                 effectivePlaybackCDNPreference: store.effectivePlaybackCDNPreference,
                 minimizesTabBarOnScroll: store.minimizesTabBarOnScroll,

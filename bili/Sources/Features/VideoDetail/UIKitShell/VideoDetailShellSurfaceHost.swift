@@ -2283,18 +2283,6 @@ private struct VideoDetailShellOverlaySnapshot: Equatable {
     }
 }
 
-/// The presented sheet hides the controls without changing the user's pin or the auto-hide timer.
-private struct PortraitCommentControlFade: ViewModifier {
-    let hidden: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    func body(content: Content) -> some View {
-        content.opacity(hidden ? 0 : 1)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: hidden)
-            .allowsHitTesting(!hidden)
-            .accessibilityHidden(hidden)
-    }
-}
-
 private struct SurfaceOnlyPlayerOverlayRoot: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -2359,12 +2347,6 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
         let pinned = runtimeSettings.isBound
             ? runtimeSettings.portraitFeedControlsPinned : libraryStore.portraitFeedControlsPinned
         return pinned ? .pinned : .tapToReveal
-    }
-    private var suppressControlsForComments: Bool {
-        PortraitCommentReadability.hidesControls(
-            enabled: runtimeSettings.isBound
-                ? runtimeSettings.portraitCommentReadabilityEnabled : libraryStore.portraitCommentReadabilityEnabled,
-            inPortraitFeed: isPortraitFeedChromeActive, commentsPresented: isPortraitCommentsPresented)
     }
     /// Landscape sources get a rotate button and a top-leading collapse chevron instead of the collapse button.
     private var portraitFeedShowsRotateControl: Bool {
@@ -2483,7 +2465,6 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
             isFullscreenActiveOverride: isPortraitFullscreen ? true : nil
         ).actions
         let shouldKeepChromeMounted = keepsChromeMounted && !isCollapsedChromeActive
-        let commentFade = PortraitCommentControlFade(hidden: suppressControlsForComments)
         GeometryReader { proxy in
             let videoInsets = visibleVideoInsets(in: proxy.size)
             let dynamicMetrics = PlayerNativeControlMetrics.adaptive(
@@ -2543,7 +2524,6 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                             .environment(\.playerFullscreenToggleOverride, portraitFeedFullscreenToggleOverride)
                             .environment(\.playerPortraitFeedEntry, portraitFeedEntry)
                             .environment(\.playerControlsTopAccessory, portraitFeedUploaderAccessory)
-                            .modifier(commentFade)
                             .zIndex(3)
                         // The portrait player has no screen lock (per review); landscape fullscreen keeps it.
                         PlayerFullscreenScreenLockOverlay(
@@ -2562,7 +2542,6 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                                 .allowsHitTesting(
                                     renderState.showsActivePlaybackControls
                                         && playbackControlsVisibility.acceptsHitTesting)
-                                .modifier(commentFade)
                                 .environment(\.playerNativeControlMetrics, dynamicMetrics).zIndex(4.6)
                         }
                         if isAudioOnlyPlayback { persistentMoreControlsButton(contentInsets: videoInsets) }
@@ -2591,7 +2570,7 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                         }
                     }.opacity(isBareSurfaceTransitionActive ? 0 : 1).allowsHitTesting(!isBareSurfaceTransitionActive)
                 }
-                if showsCenterPlaybackControl { centerPlaybackControl.modifier(commentFade).zIndex(5) }
+                if showsCenterPlaybackControl { centerPlaybackControl.zIndex(5) }
                 PlayerActiveCastPlaceholderOverlay(
                     isFullscreen: isFullscreenOverlayActive || isBareSurfaceTransitionActive,
                     isAudioOnly: isAudioOnlyPlayback,

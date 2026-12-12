@@ -246,8 +246,6 @@ struct DynamicCommentsSheet: View {
         self.init(subject: CommentsSheetSubject(item: item), api: api)
     }
     private var referer: String { subject.referer }
-    // Only the portrait player supplies a video. Dynamic posts keep the native sheet unchanged.
-    private var enhancesPortraitReading: Bool { video?.libraryStore.portraitCommentReadabilityEnabled == true }
     private var composerExtras: RichCommentComposerExtras {
         video?.makeRichCommentComposerExtras()
             ?? .suggestedAuthor(mid: subject.ownerMID, name: subject.ownerName, face: subject.ownerFace)
@@ -288,8 +286,7 @@ struct DynamicCommentsSheet: View {
                         replySheetPresentation = DynamicCommentRepliesSheetPresentation.thread(root: root, reply: reply)
                     }, dividerHorizontalPadding: 0, openCommentComposer: { composerTarget = .dynamic },
                     replyToComment: { root, parent in composerTarget = .reply(root: root, parent: parent) })
-            }.background { PortraitCommentReadingBackground() }
-                .defersRemoteImageLoadsDuringFastScroll().accessibilityIdentifier("dynamic.comments.scroll")
+            }.defersRemoteImageLoadsDuringFastScroll().accessibilityIdentifier("dynamic.comments.scroll")
                 .nativeTopScrollEdgeEffect().task {
                     runtimeSettings.bind(dependencies.libraryStore)
                     viewModel.setFilterPolicy(runtimeSettings.filterPolicy)
@@ -303,13 +300,12 @@ struct DynamicCommentsSheet: View {
         ).commentActionModals(coordinator: commentActionCoordinator, libraryStore: dependencies.libraryStore).onChange(
             of: runtimeSettings.filterPolicy
         ) { _, policy in viewModel.setFilterPolicy(policy) }.commentSheetPresentation(
-            enhancesPortraitReading: enhancesPortraitReading,
             onDismiss: { dismiss() }, onRefresh: { Task { await viewModel.reload() } }
         ).appFullWidthCommentSheet(item: $replySheetPresentation) { presentation in
             DynamicCommentRepliesSheet(
                 rootComment: presentation.rootComment, replyStore: viewModel.replyStore, api: dependencies.api,
                 initialReplyID: presentation.initialReplyID, initialDialogReply: presentation.initialDialogReply,
-                composerExtras: composerExtras, enhancesPortraitReading: enhancesPortraitReading,
+                composerExtras: composerExtras,
                 submitReply: { try await submit($0, $1, $2) },
                 submitReplyWithMetadata: { try await submit($0, $1, $2, $3) }
             ).modifier(PortraitCommentModeration(video: video, subject: subject)).modifier(
@@ -616,7 +612,6 @@ struct DynamicCommentRepliesSheetPresentation: Identifiable {
 
 struct DynamicCommentRepliesSheet: View {
     @Environment(\.dismiss) private var dismiss
-    private let enhancesPortraitReading: Bool
     let rootComment: Comment
     let replyStore: DynamicCommentReplyStore
     let api: BiliAPIClient
@@ -636,7 +631,6 @@ struct DynamicCommentRepliesSheet: View {
     init(
         rootComment: Comment, replyStore: DynamicCommentReplyStore, api: BiliAPIClient, initialReplyID: Int? = nil,
         initialDialogReply: Comment? = nil, composerExtras: RichCommentComposerExtras? = nil,
-        enhancesPortraitReading: Bool = false,
         submitReply: @escaping (DynamicCommentComposerTarget, String, [DynamicCommentImage]?) async throws -> Void,
         submitReplyWithMetadata: (
             (DynamicCommentComposerTarget, String, [DynamicCommentImage]?, RichCommentSubmissionMetadata) async throws
@@ -648,7 +642,6 @@ struct DynamicCommentRepliesSheet: View {
         self.api = api
         self.initialReplyID = initialReplyID
         self.initialDialogReply = initialDialogReply
-        self.enhancesPortraitReading = enhancesPortraitReading
         self.composerExtras = composerExtras
         self.submitReply = submitReply
         self.submitReplyWithMetadata = submitReplyWithMetadata
@@ -711,7 +704,7 @@ struct DynamicCommentRepliesSheet: View {
             }
         ).commentActionModals(coordinator: commentActionCoordinator, libraryStore: api.libraryStore)
             .commentSheetPresentation(
-                level: .secondary, enhancesPortraitReading: enhancesPortraitReading, onDismiss: { dismiss() },
+                level: .secondary, onDismiss: { dismiss() },
                 onRefresh: {
                     if let activeReply = dialogPath.last {
                         Task { await replyStore.reloadDialog(for: rootComment, reply: activeReply) }
@@ -791,8 +784,7 @@ private struct DynamicCommentRepliesRootHost: View {
                         highlightedReplyID: initialReplyID, treeCoordinator: treeCoordinator,
                         blockedAuthorMIDs: blockedAuthorMIDs, showDialog: showDialog, replyToComment: replyToComment)
                 }
-            }.background { PortraitCommentReadingBackground() }
-                .accessibilityIdentifier("dynamic.replies.scroll").defersRemoteImageLoadsDuringFastScroll()
+            }.accessibilityIdentifier("dynamic.replies.scroll").defersRemoteImageLoadsDuringFastScroll()
                 .visibleInlineNavigationTitle("评论详情").nativeTopScrollEdgeEffect().task(
                     id: "\(replyStore.contentRevision)-\(isActiveScreen)"
                 ) {
@@ -859,8 +851,7 @@ private struct DynamicCommentDialogPageView: View {
                         rootComment: rootComment, focusReply: focusReply, snapshot: snapshot,
                         replyToComment: replyToComment, replyStore: replyStore)
                 }
-            }.background { PortraitCommentReadingBackground() }.defersRemoteImageLoadsDuringFastScroll()
-            .visibleInlineNavigationTitle("对话详情").nativeTopScrollEdgeEffect().task(
+            }.defersRemoteImageLoadsDuringFastScroll().visibleInlineNavigationTitle("对话详情").nativeTopScrollEdgeEffect().task(
                 id: replyStore.contentRevision
             ) { await replyStore.loadDialog(for: rootComment, reply: focusReply) }.onAppear {
                 scrollToFocusedReply(using: proxy, replyIDs: replyIDs, animated: false)
