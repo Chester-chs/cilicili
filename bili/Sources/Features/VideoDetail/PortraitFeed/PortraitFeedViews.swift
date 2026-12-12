@@ -6,9 +6,17 @@ nonisolated enum PortraitFeedChromePolicy {
     /// Square and near-square sources keep the collapse button: rotating them would not enlarge the picture.
     static let landscapeAspectRatioThreshold: CGFloat = 1.05
     static let rotateSymbolName = "rectangle.portrait.rotate"
-    /// The interaction column sits a little below the middle; the lock button moves up above it with a clear gap.
-    static let columnCenterOffset: CGFloat = 30
-    static let interactionSpacing: CGFloat = 16
+    /// The interaction column's center sits at 60% of the screen height, below the middle as in the official
+    /// client; the lock button stays above it with a clear gap.
+    static let columnCenterFraction: CGFloat = 0.6
+    static let interactionButtonSide: CGFloat = 48
+    static let interactionIconSize: CGFloat = 21
+    static let interactionSpacing: CGFloat = 18
+    /// The uploader row and title stop short of the interaction column on the right.
+    static let uploaderTrailingClearance: CGFloat = 60
+    static func columnCenterOffset(containerHeight: CGFloat) -> CGFloat {
+        containerHeight * (columnCenterFraction - 0.5)
+    }
     static let lockLift: CGFloat = 124
     /// Official client: a landscape picture's center sits at about 41% of the screen height, not the middle.
     static let landscapePictureCenterFraction: CGFloat = 0.41
@@ -89,7 +97,8 @@ struct PortraitFeedUploaderRow: View {
                     Text(title).font(.body).lineLimit(2).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true).allowsHitTesting(false)
                 }
-            }.biliLiquidGlassForeground(shadowOpacity: 0.45)
+            }.padding(.trailing, PortraitFeedChromePolicy.uploaderTrailingClearance)
+                .biliLiquidGlassForeground(shadowOpacity: 0.45)
                 .animation(
                     reduceMotion ? nil : .smooth(duration: 0.2), value: interactionStore.interactionState.isFollowing)
                 .accessibilityElement(children: .contain).accessibilityIdentifier("ui.player.portraitFeed.uploader")
@@ -164,7 +173,7 @@ struct PortraitFeedInteractionColumn: View {
             }
             .padding(.trailing, PortraitFeedChromePolicy.trailingInset(containerSize: proxy.size))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            .offset(y: PortraitFeedChromePolicy.columnCenterOffset)
+            .offset(y: PortraitFeedChromePolicy.columnCenterOffset(containerHeight: proxy.size.height))
         }
     }
 }
@@ -179,9 +188,9 @@ struct PortraitFeedInteractionButton: View {
     let isDisabled: Bool
     let action: () -> Void
     var body: some View {
-        let side = max(metrics.controlHeight, 40)
+        let side = PortraitFeedChromePolicy.interactionButtonSide
         let icon = Image(systemName: systemName)
-            .font(.system(size: max(metrics.iconSize + 1, 15), weight: .semibold))
+            .font(.system(size: PortraitFeedChromePolicy.interactionIconSize, weight: .semibold))
             .frame(width: side, height: side)
         Button {
             Haptics.light()
