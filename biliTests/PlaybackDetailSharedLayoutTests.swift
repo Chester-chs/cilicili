@@ -1961,7 +1961,7 @@ final class PlaybackDetailSharedLayoutTests: XCTestCase {
         XCTAssertEqual(toolbar.overrideUserInterfaceStyle, .unspecified)
     }
 
-    @MainActor func testPausedCollapsedTopEdgeEffectWaitsUntilWindowMatchesPageAppearance() throws {
+    @MainActor func testPausedCollapsedTopEdgeEffectWaitsUntilWindowMatchesPageAppearance() async throws {
         let config = VideoDetailContentSheetConfiguration(
             restingTopY: 248, minimumTopY: 54, standardPlayerHeight: 248, topSafeArea: 62, isPausedCoverMode: true,
             isCompactStacked: true)
@@ -2018,8 +2018,13 @@ final class PlaybackDetailSharedLayoutTests: XCTestCase {
         // Once the paused sheet has settled over the status bar the window turns light, and the `.hard` effect binds.
         chrome.scrollViewDidEndDragging(chrome.outerScrollView, willDecelerate: false)
         window.overrideUserInterfaceStyle = .light
-        rootController.view.updateTraitsIfNeeded()
-        driver.refreshTopEdgeBindings(force: false)
+        // The actual root observer must rebind without manual driver refreshes or another scroll event.
+        try await waitUntil("light presentation propagated") {
+            rootController.view.traitCollection.userInterfaceStyle == .light
+        }
+        try await waitUntil("native top edge automatically rebound") {
+            chrome.boundTopEdgeContainerViewForTesting === bar
+        }
         XCTAssertEqual(bar.backgroundColor, .clear)
         XCTAssertEqual(bar.titleBackdropForTesting, .clear)
         XCTAssertFalse(chrome.outerScrollView.topEdgeEffect.isHidden)
@@ -2029,6 +2034,14 @@ final class PlaybackDetailSharedLayoutTests: XCTestCase {
         XCTAssertNil(chrome.boundTopEdgeContainerViewForTesting)
         rootController.view.addSubview(container)
         XCTAssertTrue(chrome.boundTopEdgeContainerViewForTesting === bar)
+        rootController.overrideUserInterfaceStyle = .dark
+        try await waitUntil("root-only override pauses the effect") {
+            chrome.outerScrollView.topEdgeEffect.isHidden && bar.backgroundColor == .black
+        }
+        rootController.overrideUserInterfaceStyle = .unspecified
+        try await waitUntil("restoring root inheritance restores the native effect") {
+            chrome.boundTopEdgeContainerViewForTesting === bar && bar.backgroundColor == .clear
+        }
     }
 
     private func makeVideo(bvid: String, seasonID: Int, episodeID: Int) -> VideoItem {

@@ -834,6 +834,8 @@ import UIKit
     private var lastBottomEdgeActiveTab = false
     private weak var cachedTopEdgeContainer: UIView?
     private weak var cachedToolbar: UIToolbar?
+    private weak var appearanceRoot: UIView?
+    private var appearanceRegistration: (any UITraitChangeRegistration)?
     private var pageColorScheme: ColorScheme?
     private var isSyncingOuter = false
     private var isSyncingInner = false
@@ -858,13 +860,21 @@ import UIKit
         refreshTopEdgeEffectBinding(force: false)
         refreshBottomEdgeEffectBinding(force: true)
     }
-    /// The status bar also acts as a container for the top edge effect of a scroll view below it, and it follows the
-    /// window. Light-mode playback keeps the window dark for status-bar contrast until the paused sheet has settled
-    /// over it, and a light page's top edge effect under that dark status bar mixes both appearances, which iOS 26
-    /// draws as stripes (#79). The effect therefore waits until the window matches the page appearance.
+    /// Observe the same presentation root that gates the top effect. A child controller can have its own
+    /// appearance, and a window override does not necessarily reach the root view synchronously.
+    private func observeAppearance(of root: UIView?) {
+        guard appearanceRoot !== root else { return }
+        if let appearanceRegistration { appearanceRoot?.unregisterForTraitChanges(appearanceRegistration) }
+        appearanceRoot = root
+        appearanceRegistration = root?.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+            [weak self] (_: UIView, _: UITraitCollection) in
+            DispatchQueue.main.async { [weak self] in
+                self?.refreshTopEdgeEffectBinding(force: false)
+            }
+        }
+    }
     private var mismatchedWindowStyle: UIUserInterfaceStyle? {
-        guard let pageColorScheme,
-            let windowStyle = outerScrollView.window?.rootViewController?.view.traitCollection.userInterfaceStyle,
+        guard let pageColorScheme, let windowStyle = appearanceRoot?.traitCollection.userInterfaceStyle,
             windowStyle != .unspecified, windowStyle != (pageColorScheme == .dark ? .dark : .light)
         else { return nil }
         return windowStyle
@@ -983,6 +993,7 @@ import UIKit
         }
     }
     func detach() {
+        observeAppearance(of: nil)
         topEdgeBinding.detach()
         bottomEdgeBinding.detach()
         cachedTopEdgeContainer = nil
@@ -1048,6 +1059,8 @@ import UIKit
         let wantsEffect =
             !outerScrollView.hasLeftWindow && configuration.isCompactStacked && configuration.isPausedCoverMode
             && (lastTopEdgeEnabled ? ratio >= 0.85 : ratio >= 0.98)
+        let window = wantsEffect ? outerScrollView.window : nil
+        observeAppearance(of: window?.rootViewController?.viewIfLoaded ?? window)
         let pendingStyle = wantsEffect ? mismatchedWindowStyle : nil
         if isActiveTab {
             (driver?.topEdgeContainerView as? VideoDetailPausedCollapsedBarView)?.setPendingWindowStyle(pendingStyle)
