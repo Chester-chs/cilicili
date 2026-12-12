@@ -232,6 +232,27 @@ final class PortraitPlaybackModeTests: XCTestCase {
 
     // MARK: - Session pagination
 
+    @MainActor func testLatePaginationCannotReclaimPlaybackAfterNavigation() {
+        let dependencies = AppDependencies()
+        let seed = video("A")
+        let model = VideoDetailViewModel(
+            seedVideo: seed, api: dependencies.api, libraryStore: dependencies.libraryStore,
+            sessionStore: dependencies.sessionStore, sponsorBlockService: dependencies.sponsorBlockService)
+        let session = PortraitFeedSession(startVideo: seed, candidates: [], source: nil)
+        model.portraitFeed = session
+        XCTAssertTrue(model.canPreloadPortraitNeighbors(for: "A"))
+        XCTAssertFalse(model.canPreloadPortraitNeighbors(for: "B"))
+        model.markExitingVideoDetailRoute()
+        XCTAssertFalse(model.canPreloadPortraitNeighbors(for: "A"))
+        model.clearExitingVideoDetailRoute()
+        XCTAssertTrue(model.canPreloadPortraitNeighbors(for: "A"))
+        model.isPlaybackInvalidatedForNavigation = true
+        XCTAssertFalse(model.canPreloadPortraitNeighbors(for: "A"))
+        model.isPlaybackInvalidatedForNavigation = false
+        session.endPresentation()
+        XCTAssertFalse(model.canPreloadPortraitNeighbors(for: "A"))
+    }
+
     @MainActor func testAutoplayKeepsCurrentVideoAndBothNeighborsInSync() {
         let session = PortraitFeedSession(
             startVideo: video("A"), candidates: [video("B"), video("C")], source: nil)
