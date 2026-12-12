@@ -152,6 +152,15 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/issue78-tests.xcresult" \
             -parallel-testing-enabled NO \
             -only-testing:biliTests/PortraitPlaybackModeTests \
+            -only-testing:biliTests/PortraitFeedContinuationTests \
+            -only-testing:biliTests/BiliAPIClientRequestContractTests/testHomeRecommendWebBuildsSignedPaginationAndLimitRequest \
+            -only-testing:biliTests/BiliAPIClientRequestContractTests/testHomeRecommendAppGuestFallsBackToWebWithoutAccessKey \
+            -only-testing:biliTests/BiliAPIClientRequestContractTests/testHomeRecommendAppReturnsPrimaryProfileResultWithoutWebFallback \
+            -only-testing:biliTests/BiliAPIClientRequestContractTests/testHomeRecommendAppAPIErrorsFallBackToWeb \
+            -only-testing:biliTests/BiliAPIClientRequestContractTests/testHomeRecommendCoalescesConcurrentIdenticalRequests \
+            -only-testing:biliTests/BiliAPIClientRequestContractTests/testPortraitRecommendStreamDoesNotShareTheHomeRequest \
+            -only-testing:biliTests/ResourceLoadingExperimentTests/testInitialRecommendPrewarmHandsOffOnceAndCoalescesInFlight \
+            -only-testing:biliTests/HomeConsecutivePullRefreshTests \
             -only-testing:biliTests/PlayerPlaybackControlsVisibilityModelTests \
             -only-testing:biliTests/PortraitCommentPresentationTests \
             -only-testing:biliTests/DanmakuSynchronizedLayerTests/testNarrowPortraitBandDoesNotAllocateAnOutOfBoundsStaticLane \
