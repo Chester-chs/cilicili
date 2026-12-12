@@ -82,10 +82,12 @@ final class RootAppearancePolicyTests: XCTestCase {
         window.overrideUserInterfaceStyle = opposite
         XCTAssertEqual(RootSystemAppearance.colorScheme(in: scene), deviceScheme, "Window override leaked in.")
 
-        let hadSceneOverride = scene.traitOverrides.contains(UITraitUserInterfaceStyle.self)
-        let previousSceneStyle = scene.traitOverrides.userInterfaceStyle
+        // Reading `traitOverrides.userInterfaceStyle` raises when no override is set, so read it only when one exists.
+        let previousSceneStyle: UIUserInterfaceStyle? =
+            scene.traitOverrides.contains(UITraitUserInterfaceStyle.self)
+            ? scene.traitOverrides.userInterfaceStyle : nil
         defer {
-            if hadSceneOverride {
+            if let previousSceneStyle {
                 scene.traitOverrides.userInterfaceStyle = previousSceneStyle
             } else {
                 scene.traitOverrides.remove(UITraitUserInterfaceStyle.self)
