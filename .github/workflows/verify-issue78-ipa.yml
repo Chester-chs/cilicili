@@ -152,6 +152,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/issue78-tests.xcresult" \
             -parallel-testing-enabled NO \
             -only-testing:biliTests/PortraitPlaybackModeTests \
+            -only-testing:biliTests/PlayerPlaybackControlsVisibilityModelTests \
             -only-testing:biliTests/PortraitCommentPresentationTests \
             -only-testing:biliTests/DanmakuSynchronizedLayerTests/testNarrowPortraitBandDoesNotAllocateAnOutOfBoundsStaticLane \
             -only-testing:biliTests/DanmakuSynchronizedLayerTests/testStaticLanesUseFullDurationAndIndependentPools \

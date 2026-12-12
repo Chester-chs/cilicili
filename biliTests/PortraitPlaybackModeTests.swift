@@ -35,6 +35,42 @@ final class PortraitPlaybackModeTests: XCTestCase {
         defaults.set("unknown", forKey: "cc.bili.home.videoPlaybackMode.v1")
         XCTAssertEqual(LibraryStore(userDefaults: defaults).homeVideoPlaybackMode, .classic)
     }
+    @MainActor func testPortraitFeedControlsDefaultToPinnedAndPersistIndependentlyOfProgressBar() throws {
+        let suite = "PortraitPlaybackModeTests.pinning.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = LibraryStore(userDefaults: defaults)
+        XCTAssertTrue(store.portraitFeedControlsPinned)
+        store.setPortraitFeedControlsPinned(false)
+        let restored = LibraryStore(userDefaults: defaults)
+        XCTAssertFalse(restored.portraitFeedControlsPinned)
+        restored.setShowsVideoDetailPinnedProgressBar(true)
+        XCTAssertFalse(restored.portraitFeedControlsPinned)
+        restored.setPortraitFeedControlsPinned(true)
+        let reopened = LibraryStore(userDefaults: defaults)
+        XCTAssertTrue(reopened.portraitFeedControlsPinned)
+        XCTAssertTrue(reopened.showsVideoDetailPinnedProgressBar)
+        XCTAssertEqual(reopened.homeVideoPlaybackMode, .classic)
+    }
+    @MainActor func testPortraitFeedControlsUpdateBoundRuntimeSettings() async throws {
+        let suite = "PortraitPlaybackModeTests.runtime.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = LibraryStore(userDefaults: defaults)
+        let runtime = VideoDetailRuntimeSettingsStore()
+        XCTAssertTrue(runtime.portraitFeedControlsPinned)
+        store.setPortraitFeedControlsPinned(false)
+        runtime.bind(store)
+        XCTAssertFalse(runtime.portraitFeedControlsPinned)
+        for pinned in [true, false] {
+            store.setPortraitFeedControlsPinned(pinned)
+            // RuntimeSettingsObserver enqueues its refresh on the main queue.
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+            XCTAssertEqual(runtime.portraitFeedControlsPinned, pinned)
+        }
+    }
     func testUploaderRowShowsUploaderFollowersAndTitle() {
         let owner = VideoOwner(mid: 7, name: "UP", face: nil)
         let full = PortraitFeedUploaderRowContent(owner: owner, fanCountText: "粉丝 1.2万", title: "  标题  ")
