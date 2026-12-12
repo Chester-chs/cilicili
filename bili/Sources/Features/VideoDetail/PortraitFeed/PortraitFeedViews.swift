@@ -10,6 +10,22 @@ nonisolated enum PortraitFeedChromePolicy {
     static let columnCenterOffset: CGFloat = 30
     static let interactionSpacing: CGFloat = 16
     static let lockLift: CGFloat = 124
+    /// Official client: a landscape picture's center sits at about 41% of the screen height, not the middle.
+    static let landscapePictureCenterFraction: CGFloat = 0.41
+    /// How far a picture of `aspectRatio` moves up from the middle of the portrait player. Square and tall
+    /// pictures stay centered; a picture never moves past the top of the container.
+    static func videoLift(containerSize: CGSize, aspectRatio: CGFloat) -> CGFloat {
+        guard aspectRatio.isFinite, aspectRatio > landscapeAspectRatioThreshold, containerSize.width > 1,
+            containerSize.height > containerSize.width
+        else { return 0 }
+        let pictureHeight = containerSize.width / aspectRatio
+        let lift = containerSize.height * (0.5 - landscapePictureCenterFraction)
+        return max(0, min(lift, (containerSize.height - pictureHeight) / 2))
+    }
+    static func aspectRatio(of image: UIImage?) -> CGFloat {
+        guard let size = image?.size, size.width > 0, size.height > 0 else { return 0 }
+        return size.width / size.height
+    }
     /// Same trailing inset as the fullscreen lock button in portrait, so both line up.
     static func trailingInset(containerSize: CGSize) -> CGFloat {
         PlayerFullscreenScreenLockPolicy.trailingInset(

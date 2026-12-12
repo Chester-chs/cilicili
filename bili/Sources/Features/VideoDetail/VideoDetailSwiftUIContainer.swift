@@ -2400,11 +2400,12 @@ struct VideoRotationFrameReportFloatingWindow: View {
         if viewModel.isPortraitFeedPresentationActive {
             // The portrait player starts fullscreen before the first layout, so the detail page never flashes.
             rotationCoordinator.setPortraitFullscreen(true)
-            viewModel.portraitFeed?.interactionActions = PortraitFeedInteractionActions(
-                showCoinPicker: onShowCoinPicker, showFavoriteFolders: onShowFavoriteFolders)
-            fullscreenStage.keepsPortraitFullscreenAfterExit = { [weak self] in
-                self?.isPortraitFeedPresentationActive == true
-            }
+        }
+        viewModel.portraitFeedDetailActions = PortraitFeedDetailActions(
+            showCoinPicker: onShowCoinPicker, showFavoriteFolders: onShowFavoriteFolders,
+            enterPortraitFeed: { [weak self] in self?.enterPortraitFeedPresentationIfPossible() })
+        fullscreenStage.keepsPortraitFullscreenAfterExit = { [weak self] in
+            self?.isPortraitFeedPresentationActive == true
         }
         contentController.contentModel.onActiveSurfaceHostDismantled = { [weak self] host in
             self?.fullscreenStage.handleSurfaceHostDismantled(host)
@@ -2962,7 +2963,6 @@ struct VideoRotationFrameReportFloatingWindow: View {
             })
     }
     private func requestFullscreen() {
-        if resumePortraitFeedPresentationIfPossible() { return }
         if !libraryStore.usesSystemNativePlaybackControlsUI,
            let surfaceHost = contentController.contentModel.activeSurfaceHost
         {
@@ -3334,23 +3334,25 @@ extension VideoDetailRotationBridgeViewController {
         guard isPortraitFeedPresentationActive, !rotationCoordinator.isPortraitFullscreen else { return }
         rotationCoordinator.setPortraitFullscreen(true)
     }
-    /// A page that came from the portrait player goes back to it from its fullscreen button, phone upright.
-    fileprivate func resumePortraitFeedPresentationIfPossible() -> Bool {
+    /// The detail player's 竖屏 button, phone upright: back to the portrait player this page came from, or a
+    /// new one starting with this video.
+    fileprivate func enterPortraitFeedPresentationIfPossible() {
         let viewModel = contentController.viewModel
-        guard viewModel.canResumePortraitFeedPresentation, !fullscreenStage.isActive,
+        guard viewModel.canEnterPortraitFeedPresentation, !fullscreenStage.isActive,
             !rotationCoordinator.isAnyFullscreen, !rotationCoordinator.isTransitioning,
             HomePortraitPlaybackPolicy.isEligibleEnvironment(window: view.window)
-        else { return false }
-        viewModel.resumePortraitFeedPresentation()
-        guard isPortraitFeedPresentationActive else { return false }
-        contentController.contentModel.activeSurfaceHost?.requestPlaybackControlsHideForRotation()
+        else { return }
+        viewModel.enterPortraitFeedPresentation()
+        guard isPortraitFeedPresentationActive else { return }
+        let surfaceHost = contentController.contentModel.activeSurfaceHost
+        surfaceHost?.attachPortraitFeedPagingIfNeeded()
+        surfaceHost?.requestPlaybackControlsHideForRotation()
         setImmersivePlayback(true)
         rotationCoordinator.setPortraitFullscreen(true)
         contentController.recoverStableLayout()
         updateOrientationLock()
         setNeedsStatusBarAppearanceUpdate()
         setNeedsUpdateOfHomeIndicatorAutoHidden()
-        return true
     }
     /// Only the left-edge pop returns to the home feed; the full-width content pop would fight with seeking.
     fileprivate func portraitFeedAllowsSystemBackGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

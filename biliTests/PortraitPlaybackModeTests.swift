@@ -240,6 +240,42 @@ final class PortraitPlaybackModeTests: XCTestCase {
         XCTAssertEqual(session.currentVideo?.bvid, "X")
         XCTAssertEqual(session.neighbor(.previous)?.bvid, "C")
     }
+    @MainActor func testSessionFromDetailPageStartsWithItsVideoThenRelated() {
+        // The 竖屏 button of a regular detail page: its own video first, then the related list, nothing above.
+        let session = PortraitFeedSession(
+            startVideo: video("D"), candidates: [video("R1"), video("D"), video("R2")], source: nil)
+        XCTAssertEqual(session.items.map(\.bvid), ["R1", "D", "R2"])
+        let fresh = PortraitFeedSession(startVideo: video("D"), candidates: [video("R1"), video("R2")], source: nil)
+        XCTAssertEqual(fresh.items.map(\.bvid), ["D", "R1", "R2"])
+        XCTAssertNil(fresh.neighbor(.previous))
+        XCTAssertEqual(fresh.neighbor(.next)?.bvid, "R1")
+    }
+
+    // MARK: - Picture position
+
+    func testLandscapePictureSitsAboveTheMiddleLikeTheOfficialClient() {
+        let size = CGSize(width: 390, height: 844)
+        let ratio: CGFloat = 16.0 / 9.0
+        let lift = PortraitFeedChromePolicy.videoLift(containerSize: size, aspectRatio: ratio)
+        let pictureHeight = size.width / ratio
+        let pictureCenter = (size.height - pictureHeight) / 2 - lift + pictureHeight / 2
+        XCTAssertEqual(pictureCenter / size.height, 0.41, accuracy: 0.001)
+    }
+    func testSquareTallAndUnknownPicturesStayCentered() {
+        let size = CGSize(width: 390, height: 844)
+        XCTAssertEqual(PortraitFeedChromePolicy.videoLift(containerSize: size, aspectRatio: 1), 0)
+        XCTAssertEqual(PortraitFeedChromePolicy.videoLift(containerSize: size, aspectRatio: 9.0 / 16.0), 0)
+        XCTAssertEqual(PortraitFeedChromePolicy.videoLift(containerSize: size, aspectRatio: 0), 0)
+        XCTAssertEqual(PortraitFeedChromePolicy.videoLift(containerSize: size, aspectRatio: .nan), 0)
+        XCTAssertEqual(PortraitFeedChromePolicy.aspectRatio(of: nil), 0)
+    }
+    func testLiftNeverMovesThePicturePastTheTop() {
+        let size = CGSize(width: 390, height: 420)
+        let ratio: CGFloat = 1.06
+        let lift = PortraitFeedChromePolicy.videoLift(containerSize: size, aspectRatio: ratio)
+        XCTAssertEqual(lift, (size.height - size.width / ratio) / 2, accuracy: 0.001)
+        XCTAssertEqual(PortraitFeedChromePolicy.videoLift(containerSize: CGSize(width: 844, height: 390), aspectRatio: 16.0 / 9.0), 0)
+    }
 }
 
 @MainActor private final class FakePortraitFeedSource: PortraitFeedSource {

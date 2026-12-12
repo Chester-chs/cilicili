@@ -310,10 +310,34 @@ struct PlayerFullscreenToggleOverride {
 
 extension EnvironmentValues {
     @Entry var playerFullscreenToggleOverride: PlayerFullscreenToggleOverride? = nil
+    @Entry var playerPortraitFeedEntry: PlayerPortraitFeedEntry? = nil
+}
+
+/// The detail player's 竖屏 button next to fullscreen (Issue #78).
+struct PlayerPortraitFeedEntry {
+    let action: () -> Void
+}
+
+struct PlayerPortraitFeedEntryButton: View {
+    let metrics: PlayerNativeControlMetrics
+    let action: () -> Void
+    var body: some View {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
+            Text("竖屏").font(metrics.timeFont.weight(.semibold)).lineLimit(1).fixedSize()
+                .padding(.horizontal, 12).frame(height: metrics.controlHeight)
+                .biliLiquidGlassForeground(shadowOpacity: 0.20)
+        }.biliPlayerCompactGlassCapsule(metrics: metrics)
+            .accessibilityLabel("竖屏播放").accessibilityHint("全屏竖着播放，上下滑动切换视频")
+            .accessibilityIdentifier("ui.player.portraitFeed.enter")
+    }
 }
 
 struct PlayerNativeControlButtonRow: View {
     @Environment(\.playerFullscreenToggleOverride) private var fullscreenToggleOverride
+    @Environment(\.playerPortraitFeedEntry) private var portraitFeedEntry
     let clock: PlayerPlaybackClock
     let metrics: PlayerNativeControlMetrics
     let layout: BiliPlayerControlLayout
@@ -348,6 +372,9 @@ struct PlayerNativeControlButtonRow: View {
                         accessibilityLabel: layout.isLive ? "直播播放设置" : "弹幕设置",
                         accessibilityIdentifier: "ui.player.danmaku.toggle", metrics: metrics,
                         action: actions.onToggleDanmaku)
+                }
+                if canToggleFullscreen, !isFullscreenActive, let portraitFeedEntry {
+                    PlayerPortraitFeedEntryButton(metrics: metrics, action: portraitFeedEntry.action)
                 }
                 if canToggleFullscreen, let fullscreenToggleOverride {
                     PlayerNativeGlassIconButton(

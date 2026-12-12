@@ -1838,6 +1838,7 @@ struct VideoDetailFullscreenBatteryStatus: View {
             {
                 playerFadeCoverView.transform = targetTransform
             }
+            applyPortraitFeedVideoLift()
         }
     }
     func loanContentContainerForFullscreenStage() -> UIView? {
@@ -1845,6 +1846,7 @@ struct VideoDetailFullscreenBatteryStatus: View {
         isContentLoanedToFullscreenStage = true
         playerContentContainerView.layer.removeAllAnimations()
         playerContentContainerView.transform = .identity
+        resetPortraitFeedVideoLift()
         playerContentContainerView.isHidden = false
         playerContentContainerView.alpha = 1
         return playerContentContainerView
@@ -2148,6 +2150,7 @@ struct VideoDetailFullscreenBatteryStatus: View {
         }.store(in: &cancellables)
         state.$videoAspectRatio.removeDuplicates().sink { [weak self] aspectRatio in
             self?.syncNativeDanmakuLayoutContext(videoAspectRatioOverride: aspectRatio)
+            if self?.portraitFeedPagingViews != nil { self?.setNeedsLayout() }
         }.store(in: &cancellables)
         state.$danmakuCanvasSize.removeDuplicates().sink { [weak self] canvasSize in
             self?.syncNativeDanmakuLayoutContext(danmakuCanvasSizeOverride: .some(canvasSize))
@@ -2351,7 +2354,7 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
     /// Like, coin and favorite in a right-side column below the lock button, as in the official portrait player.
     private var portraitFeedInteractionColumn: some View {
         let detailViewModel = detailViewModel
-        let actions = detailViewModel.portraitFeed?.interactionActions
+        let actions = detailViewModel.portraitFeedDetailActions
         return PortraitFeedInteractionColumn(
             store: detailViewModel.interactionRenderStore,
             onLike: { detailViewModel.togglePortraitFeedLike() },
@@ -2363,6 +2366,18 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                 playbackControlsVisibility.cancelAutoHide()
                 actions?.showFavoriteFolders()
             })
+    }
+    /// The detail player's 竖屏 button, next to fullscreen, when the portrait player is turned on (竖屏 or 自动)
+    /// or the page came from it.
+    private var portraitFeedEntry: PlayerPortraitFeedEntry? {
+        guard !isPortraitFullscreen, !isLandscape, !isAudioOnlyPlayback,
+            libraryStore.homeVideoPlaybackMode != .classic || detailViewModel.portraitFeed != nil,
+            detailViewModel.canEnterPortraitFeedPresentation,
+            let enter = detailViewModel.portraitFeedDetailActions?.enterPortraitFeed,
+            HomePortraitPlaybackPolicy.isEligibleEnvironment(
+                window: UIApplication.shared.playbackDetailForegroundKeyWindow)
+        else { return nil }
+        return PlayerPortraitFeedEntry(action: enter)
     }
     private var portraitFeedFullscreenToggleOverride: PlayerFullscreenToggleOverride? {
         guard portraitFeedShowsRotateControl else { return nil }
@@ -2470,6 +2485,7 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                             allowsProgressOnlyOverlay: renderContext.configuration.showsPlaybackControls
                         ).environment(\.playerNativeControlMetrics, dynamicMetrics)
                             .environment(\.playerFullscreenToggleOverride, portraitFeedFullscreenToggleOverride)
+                            .environment(\.playerPortraitFeedEntry, portraitFeedEntry)
                             .zIndex(3)
                         PlayerFullscreenScreenLockOverlay(
                             isFullscreenActive: isFullscreenOverlayActive && !isAudioOnlyPlayback,
@@ -3013,7 +3029,11 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
         guard configuration.isFullscreenActive else { return EdgeInsets() }
         let insets = DanmakuVideoViewport.fullscreenContentInsets(
             in: size, videoAspectRatio: videoAspectRatio, isPortraitFullscreen: isPortraitFullscreen)
-        return EdgeInsets(top: insets.top, leading: insets.leading, bottom: insets.bottom, trailing: insets.trailing)
+        let lift = isPortraitFeedChromeActive
+            ? PortraitFeedChromePolicy.videoLift(containerSize: size, aspectRatio: videoAspectRatio) : 0
+        return EdgeInsets(
+            top: max(0, insets.top - lift), leading: insets.leading, bottom: insets.bottom + lift,
+            trailing: insets.trailing)
     }
     private func danmakuExtraInsets(in size: CGSize, videoInsets: EdgeInsets) -> (top: CGFloat, bottom: CGFloat) {
         guard isPortraitFullscreen, size.width > 1, size.height > 1 else { return (0, 0) }
@@ -3462,6 +3482,40 @@ extension VideoDetailShellSurfaceHost: PortraitFeedPagingPresenting {
         views.placeholderImageView.pinEdges(to: playerContentContainerView)
         session.pagingPresenter = self
     }
+    /// A detail page that enters the portrait player from its 竖屏 button gets the paging views then.
+    func attachPortraitFeedPagingIfNeeded() {
+        guard !isTornDown, portraitFeedPagingViews == nil, let session = detailViewModel.portraitFeed else { return }
+        installPortraitFeedPaging(for: session)
+        setNeedsLayout()
+    }
+    /// Landscape pictures sit above the middle in the portrait player, as in the official client. Only the
+    /// picture layers move (video, transition frame, danmaku, incoming cover); the controls stay in place.
+    fileprivate func applyPortraitFeedVideoLift() {
+        // Pages that never showed the portrait player keep their layers untouched.
+        guard portraitFeedPagingViews != nil else { return }
+        let isActive = detailViewModel.isPortraitFeedPresentationActive && rotationCoordinator.isPortraitFullscreen
+            && !rotationCoordinator.layoutLandscape
+        func translation(forAspectRatio aspectRatio: CGFloat) -> CGAffineTransform {
+            guard isActive else { return .identity }
+            let lift = PortraitFeedChromePolicy.videoLift(containerSize: bounds.size, aspectRatio: aspectRatio)
+            return lift == 0 ? .identity : CGAffineTransform(translationX: 0, y: -lift)
+        }
+        let pictureTransform = translation(forAspectRatio: state.videoAspectRatio)
+        for view: UIView in [surfaceHostView, playbackTransitionImageView, nativeDanmakuController.containerView]
+        where view.transform != pictureTransform {
+            view.transform = pictureTransform
+        }
+        guard let placeholder = portraitFeedPagingViews?.placeholderImageView else { return }
+        let coverTransform = translation(forAspectRatio: PortraitFeedChromePolicy.aspectRatio(of: placeholder.image))
+        if placeholder.transform != coverTransform { placeholder.transform = coverTransform }
+    }
+    /// Landscape fullscreen borrows the picture layers, which must not carry the portrait player's lift.
+    fileprivate func resetPortraitFeedVideoLift() {
+        for view: UIView in [surfaceHostView, playbackTransitionImageView, nativeDanmakuController.containerView]
+        where view.transform != .identity {
+            view.transform = .identity
+        }
+    }
     fileprivate func tearDownPortraitFeedPaging() {
         guard let views = portraitFeedPagingViews else { return }
         views.tearDown()
@@ -3475,7 +3529,10 @@ extension VideoDetailShellSurfaceHost: PortraitFeedPagingPresenting {
         guard let views = portraitFeedPagingViews, !views.neighborImageView.isHidden, let direction = views.direction
         else { return }
         let baseOffset = direction == .next ? bounds.height : -bounds.height
-        views.neighborImageView.frame = bounds.offsetBy(dx: 0, dy: baseOffset + portraitFeedPagingOffset)
+        let lift = PortraitFeedChromePolicy.videoLift(
+            containerSize: bounds.size,
+            aspectRatio: PortraitFeedChromePolicy.aspectRatio(of: views.neighborImageView.image))
+        views.neighborImageView.frame = bounds.offsetBy(dx: 0, dy: baseOffset + portraitFeedPagingOffset - lift)
     }
     var portraitFeedPagingContainerHeight: CGFloat { bounds.height }
     func portraitFeedPagingDidBegin(previous: VideoItem?, next: VideoItem?) {

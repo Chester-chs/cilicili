@@ -45,15 +45,23 @@ extension VideoDetailViewModel {
             .playbackRecovery, metricsID: video.bvid, title: video.title,
             message: "portraitFeed action=switch target=\(video.bvid)")
     }
-    /// True when the page came from the portrait player and was collapsed: its fullscreen button returns there.
-    var canResumePortraitFeedPresentation: Bool {
-        guard let portraitFeed, !portraitFeed.isPresentationActive else { return false }
-        return playbackContentMode == .video && !detail.isPGCEpisode && !isPlaybackInvalidatedForNavigation
+    /// The detail player's 竖屏 button applies: a regular video, shown as a regular detail page.
+    var canEnterPortraitFeedPresentation: Bool {
+        !isPortraitFeedPresentationActive && playbackContentMode == .video
+            && HomePortraitPlaybackPolicy.isEligible(detail) && !isPlaybackInvalidatedForNavigation
             && !isPlaybackTerminatedForNavigation
     }
-    func resumePortraitFeedPresentation() {
-        guard canResumePortraitFeedPresentation, let portraitFeed else { return }
-        portraitFeed.resumePresentation(showing: detail)
+    /// A page that came from the portrait player goes back to it. Any other page starts one with its own video
+    /// first and its related videos after it; swiping past the last one shows a notice.
+    func enterPortraitFeedPresentation() {
+        guard canEnterPortraitFeedPresentation else { return }
+        if let portraitFeed {
+            portraitFeed.resumePresentation(showing: detail)
+            return
+        }
+        let session = PortraitFeedSession(startVideo: detail, candidates: related, source: nil)
+        portraitFeed = session
+        session.activate(owner: self)
     }
     /// Like button of the portrait player: same toggle as the detail page, with feedback shown as a toast because
     /// the detail page's interaction message is hidden there.
