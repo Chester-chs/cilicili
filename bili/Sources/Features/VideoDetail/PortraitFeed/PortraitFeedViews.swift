@@ -9,9 +9,15 @@ nonisolated enum PortraitFeedChromePolicy {
     /// The interaction column's center sits at 60% of the screen height, below the middle as in the official
     /// client.
     static let columnCenterFraction: CGFloat = 0.6
-    static let interactionButtonSide: CGFloat = 48
-    static let interactionIconSize: CGFloat = 21
-    static let interactionSpacing: CGFloat = 18
+    /// Button size of the interaction column, scaled with the screen width: 44 pt on a 390 pt wide iPhone,
+    /// 42 pt on the narrowest and at most 48 pt on Pro Max sizes. Symbols and gaps scale with it.
+    nonisolated struct InteractionMetrics: Equatable, Sendable {
+        let side, iconSize, spacing: CGFloat
+    }
+    static func interactionMetrics(containerWidth: CGFloat) -> InteractionMetrics {
+        let side = min(max((containerWidth * 0.113).rounded(), 40), 48)
+        return InteractionMetrics(side: side, iconSize: (side * 0.44).rounded(), spacing: (side * 0.36).rounded())
+    }
     /// The uploader row and title stop short of the interaction column on the right.
     static let uploaderTrailingClearance: CGFloat = 60
     static func columnCenterOffset(containerHeight: CGFloat) -> CGFloat {
@@ -167,22 +173,24 @@ struct PortraitFeedInteractionColumn: View {
     var body: some View {
         let state = store.interactionState
         GeometryReader { proxy in
-            VStack(spacing: PortraitFeedChromePolicy.interactionSpacing) {
+            let sizing = PortraitFeedChromePolicy.interactionMetrics(containerWidth: proxy.size.width)
+            VStack(spacing: sizing.spacing) {
                 PortraitFeedInteractionButton(
+                    sizing: sizing,
                     systemName: state.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup", isActive: state.isLiked,
                     accessibilityLabel: state.isLiked ? "取消点赞" : "点赞",
                     accessibilityIdentifier: "ui.player.portraitFeed.like", isDisabled: store.isMutatingLike,
                     action: onLike)
                 PortraitFeedInteractionButton(
-                    systemName: "ellipsis.bubble", isActive: false, accessibilityLabel: "评论",
+                    sizing: sizing, systemName: "ellipsis.bubble", isActive: false, accessibilityLabel: "评论",
                     accessibilityIdentifier: "ui.player.portraitFeed.comments", isDisabled: false, action: onComment)
                 PortraitFeedInteractionButton(
-                    systemName: state.isCoined ? BiliCoinSymbol.filled : BiliCoinSymbol.outline,
+                    sizing: sizing, systemName: state.isCoined ? BiliCoinSymbol.filled : BiliCoinSymbol.outline,
                     isActive: state.isCoined, accessibilityLabel: state.isCoined ? "已投币" : "投币",
                     accessibilityIdentifier: "ui.player.portraitFeed.coin", isDisabled: store.isMutatingCoin,
                     action: onCoin)
                 PortraitFeedInteractionButton(
-                    systemName: state.isFavorited ? "star.fill" : "star", isActive: state.isFavorited,
+                    sizing: sizing, systemName: state.isFavorited ? "star.fill" : "star", isActive: state.isFavorited,
                     accessibilityLabel: state.isFavorited ? "已收藏" : "收藏",
                     accessibilityIdentifier: "ui.player.portraitFeed.favorite", isDisabled: store.isMutatingFavorite,
                     action: onFavorite)
@@ -198,16 +206,16 @@ struct PortraitFeedInteractionButton: View {
     @Environment(\.playerNativeControlMetrics) private var metrics
     @Environment(\.appThemeTintColor) private var appTintColor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let sizing: PortraitFeedChromePolicy.InteractionMetrics
     let systemName: String
     let isActive: Bool
     let accessibilityLabel, accessibilityIdentifier: String
     let isDisabled: Bool
     let action: () -> Void
     var body: some View {
-        let side = PortraitFeedChromePolicy.interactionButtonSide
         let icon = Image(systemName: systemName)
-            .font(.system(size: PortraitFeedChromePolicy.interactionIconSize, weight: .semibold))
-            .frame(width: side, height: side)
+            .font(.system(size: sizing.iconSize, weight: .semibold))
+            .frame(width: sizing.side, height: sizing.side)
         Button {
             Haptics.light()
             action()

@@ -368,15 +368,25 @@ final class PortraitPlaybackModeTests: XCTestCase {
     }
     func testInteractionColumnSitsBelowTheMiddleAndClearOfTheBottomControls() {
         for size in iPhonePortraitSizes {
-            let side = PortraitFeedChromePolicy.interactionButtonSide
+            let sizing = PortraitFeedChromePolicy.interactionMetrics(containerWidth: size.width)
+            XCTAssertTrue((40...48).contains(sizing.side), "\(size)")
             // Like, comments, coin and favorite.
-            let height = side * 4 + PortraitFeedChromePolicy.interactionSpacing * 3
+            let height = sizing.side * 4 + sizing.spacing * 3
             let center = size.height / 2 + PortraitFeedChromePolicy.columnCenterOffset(containerHeight: size.height)
             XCTAssertGreaterThan(center, size.height / 2, "\(size)")
             // Above the bottom controls: progress bar and buttons, about 116 pt, plus the home indicator.
             let bottomControls: CGFloat = size.height >= 812 ? 150 : 116
             XCTAssertLessThan(center + height / 2, size.height - bottomControls, "\(size)")
         }
+    }
+    func testInteractionButtonsScaleWithTheScreenWidth() {
+        XCTAssertEqual(PortraitFeedChromePolicy.interactionMetrics(containerWidth: 390).side, 44)
+        XCTAssertEqual(PortraitFeedChromePolicy.interactionMetrics(containerWidth: 375).side, 42)
+        XCTAssertEqual(PortraitFeedChromePolicy.interactionMetrics(containerWidth: 440).side, 48)
+        XCTAssertEqual(PortraitFeedChromePolicy.interactionMetrics(containerWidth: 320).side, 40)
+        let widths = iPhonePortraitSizes.map(\.width)
+        let sides = widths.map { PortraitFeedChromePolicy.interactionMetrics(containerWidth: $0).side }
+        XCTAssertEqual(sides, sides.sorted(), "never smaller on a wider screen")
     }
     func testLiftNeverMovesThePicturePastTheTop() {
         let size = CGSize(width: 390, height: 420)
