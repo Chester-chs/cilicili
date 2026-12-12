@@ -232,6 +232,9 @@ nonisolated enum CommentReplySheetViewMode: String, CaseIterable, Identifiable, 
         didSet { syncThreadSafeRequestSettings() }
     }
     @Published private(set) var showsHotSearches = true
+    /// Portrait player (Issue #78): the uploader's avatar and name, and the follower count, above the progress bar.
+    @Published private(set) var portraitFeedShowsUploader = true
+    @Published private(set) var portraitFeedShowsFollowerCount = true
     private struct WatchLaterMembershipCache {
         let accountMID: Int?
         let credentialVersion: Int
@@ -353,6 +356,8 @@ nonisolated enum CommentReplySheetViewMode: String, CaseIterable, Identifiable, 
     private static let homeVideoPlaybackModeKey = "cc.bili.home.videoPlaybackMode.v1"
     private static let homeRecommendFeedSourcePreferenceKey = "cc.bili.home.recommendFeedSourcePreference.v1"
     private static let showsHotSearchesKey = "cc.bili.search.showsHotSearches.v1"
+    private static let portraitFeedShowsUploaderKey = "cc.bili.portraitFeed.showsUploader.v1"
+    private static let portraitFeedShowsFollowerCountKey = "cc.bili.portraitFeed.showsFollowerCount.v1"
     private static let retiredExperimentKeys = [
         "cc.bili.experimental.dynamicFeedCategories.v1", "cc.bili.dynamic.videoFilterExperimentEnabled.v1",
         "cc.bili.videoDetail.nativeToolbarPickerExperimentEnabled.v1", "cc.bili.appearance.bottomScrollEdgeBlurExperimentEnabled.v1",
@@ -789,6 +794,8 @@ nonisolated enum CommentReplySheetViewMode: String, CaseIterable, Identifiable, 
         homeRecommendFeedSourcePreference = readRaw(
             Self.homeRecommendFeedSourcePreferenceKey, default: Self.defaultHomeRecommendFeedSourcePreference)
         showsHotSearches = readBool(Self.showsHotSearchesKey, default: true)
+        portraitFeedShowsUploader = readBool(Self.portraitFeedShowsUploaderKey, default: true)
+        portraitFeedShowsFollowerCount = readBool(Self.portraitFeedShowsFollowerCountKey, default: true)
     }
     private func store<T>(_ keyPath: ReferenceWritableKeyPath<LibraryStore, T>, _ value: T, key: String) {
         self[keyPath: keyPath] = value
@@ -1531,6 +1538,12 @@ nonisolated enum CommentReplySheetViewMode: String, CaseIterable, Identifiable, 
         storeRaw(\.homeVideoPlaybackMode, mode, key: Self.homeVideoPlaybackModeKey)
     }
     func setShowsHotSearches(_ isEnabled: Bool) { store(\.showsHotSearches, isEnabled, key: Self.showsHotSearchesKey) }
+    func setPortraitFeedShowsUploader(_ isEnabled: Bool) {
+        store(\.portraitFeedShowsUploader, isEnabled, key: Self.portraitFeedShowsUploaderKey)
+    }
+    func setPortraitFeedShowsFollowerCount(_ isEnabled: Bool) {
+        store(\.portraitFeedShowsFollowerCount, isEnabled, key: Self.portraitFeedShowsFollowerCountKey)
+    }
     private static func normalizedPlaybackRate(_ rate: Double) -> Double {
         supportedPlaybackRates.contains(rate) ? rate : 1.0
     }

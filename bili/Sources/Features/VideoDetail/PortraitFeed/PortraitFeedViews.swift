@@ -44,6 +44,49 @@ struct PortraitFeedCollapseButton: View {
     }
 }
 
+/// Uploader row above the portrait player's progress bar: avatar and name, and the follower count, each
+/// switchable in the player settings. Display only, so swipes and taps reach the player underneath.
+struct PortraitFeedUploaderRow: View {
+    @ObservedObject var store: VideoDetailDescriptionRenderStore
+    @ObservedObject var libraryStore: LibraryStore
+    var body: some View {
+        let content = PortraitFeedUploaderRowContent(
+            owner: store.owner, fanCountText: store.fanCountText, showsUploader: libraryStore.portraitFeedShowsUploader,
+            showsFollowerCount: libraryStore.portraitFeedShowsFollowerCount)
+        if content.isVisible {
+            HStack(spacing: 8) {
+                if let owner = content.uploader {
+                    PlaybackDetailOwnerAvatarImage(
+                        urlString: owner.face?.normalizedBiliURL(), side: 34, pixelSize: 102, showsShadow: true,
+                        showsBorder: true)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    if let owner = content.uploader {
+                        Text(owner.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    }
+                    if let followerText = content.followerText {
+                        Text(followerText).font(.caption.monospacedDigit()).opacity(0.82).lineLimit(1)
+                    }
+                }
+            }.biliLiquidGlassForeground(shadowOpacity: 0.45).allowsHitTesting(false)
+                .accessibilityElement(children: .combine).accessibilityIdentifier("ui.player.portraitFeed.uploader")
+        }
+    }
+}
+
+/// What the uploader row shows. An unknown follower count ("粉丝 -", before the profile loads) is left out.
+nonisolated struct PortraitFeedUploaderRowContent: Equatable {
+    let uploader: VideoOwner?
+    let followerText: String?
+    init(owner: VideoOwner?, fanCountText: String, showsUploader: Bool, showsFollowerCount: Bool) {
+        let hasName = owner.map { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty } ?? false
+        uploader = showsUploader && hasName ? owner : nil
+        let isKnown = !fanCountText.isEmpty && !fanCountText.hasSuffix("-")
+        followerText = showsFollowerCount && isKnown && owner != nil ? fanCountText : nil
+    }
+    var isVisible: Bool { uploader != nil || followerText != nil }
+}
+
 /// Right-side column of the portrait player: like, coin and favorite, below the lock button. Each button acts like
 /// its counterpart on the detail page.
 struct PortraitFeedInteractionColumn: View {

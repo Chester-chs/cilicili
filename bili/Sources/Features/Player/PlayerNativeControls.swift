@@ -311,6 +311,8 @@ struct PlayerFullscreenToggleOverride {
 extension EnvironmentValues {
     @Entry var playerFullscreenToggleOverride: PlayerFullscreenToggleOverride? = nil
     @Entry var playerPortraitFeedEntry: PlayerPortraitFeedEntry? = nil
+    /// Shown above the progress bar with the other controls, e.g. the portrait player's uploader row.
+    @Entry var playerControlsTopAccessory: AnyView? = nil
 }
 
 /// The detail player's 竖屏 button next to fullscreen (Issue #78).
@@ -414,6 +416,7 @@ struct PlayerNativeControlButtonRow: View {
 }
 
 struct PlayerNativePlaybackControls: View {
+    @Environment(\.playerControlsTopAccessory) private var topAccessory
     @Environment(\.playerBottomEdgeButtonRowInsets) private var bottomEdgeButtonRowInsets
     @Environment(\.playerScrubProgressOnlyActive) private var isScrubProgressOnlyActive
     @Environment(\.playerShowsControlButtonRow) private var showsControlButtonRowEnvironment
@@ -452,6 +455,9 @@ struct PlayerNativePlaybackControls: View {
         Group {
             if progressStyle.usesEdgeToEdgeBottomAlignment {
                 VStack(spacing: 2) {
+                    if let topAccessory, !isScrubProgressOnlyActive {
+                        topAccessory.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
+                    }
                     if layout.showsProgress {
                         HStack(spacing: 10) {
                             PlayerNativeEdgeTimestampLabel(
@@ -478,6 +484,9 @@ struct PlayerNativePlaybackControls: View {
             } else {
                 GlassEffectContainer(spacing: metrics.groupSpacing) {
                     VStack(spacing: metrics.stackSpacing) {
+                        if let topAccessory, !isScrubProgressOnlyActive {
+                            topAccessory.frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         if layout.showsProgress { progressSection }
                         if showsControlButtonRow { buttonRow(hidesTimeLabel: false) } else { placeholderRow }
                     }.frame(maxWidth: metrics.maxChromeWidth ?? .infinity).frame(maxWidth: .infinity,

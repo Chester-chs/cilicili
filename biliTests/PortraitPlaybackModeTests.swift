@@ -35,6 +35,43 @@ final class PortraitPlaybackModeTests: XCTestCase {
         defaults.set("unknown", forKey: "cc.bili.home.videoPlaybackMode.v1")
         XCTAssertEqual(LibraryStore(userDefaults: defaults).homeVideoPlaybackMode, .classic)
     }
+    @MainActor func testUploaderRowSettingsDefaultOnAndPersist() {
+        let suite = "PortraitPlaybackModeTests.uploader.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = LibraryStore(userDefaults: defaults)
+        XCTAssertTrue(store.portraitFeedShowsUploader)
+        XCTAssertTrue(store.portraitFeedShowsFollowerCount)
+        store.setPortraitFeedShowsUploader(false)
+        store.setPortraitFeedShowsFollowerCount(false)
+        let reloaded = LibraryStore(userDefaults: defaults)
+        XCTAssertFalse(reloaded.portraitFeedShowsUploader)
+        XCTAssertFalse(reloaded.portraitFeedShowsFollowerCount)
+        XCTAssertTrue(SettingsBackupKeyFilter.isEligibleKey("cc.bili.portraitFeed.showsUploader.v1"))
+        XCTAssertTrue(SettingsBackupKeyFilter.isEligibleKey("cc.bili.portraitFeed.showsFollowerCount.v1"))
+    }
+    func testUploaderRowShowsWhatTheSettingsAllow() {
+        let owner = VideoOwner(mid: 7, name: "UP", face: nil)
+        let both = PortraitFeedUploaderRowContent(
+            owner: owner, fanCountText: "粉丝 1.2万", showsUploader: true, showsFollowerCount: true)
+        XCTAssertEqual(both.uploader, owner)
+        XCTAssertEqual(both.followerText, "粉丝 1.2万")
+        let fansOnly = PortraitFeedUploaderRowContent(
+            owner: owner, fanCountText: "粉丝 1.2万", showsUploader: false, showsFollowerCount: true)
+        XCTAssertNil(fansOnly.uploader)
+        XCTAssertEqual(fansOnly.followerText, "粉丝 1.2万")
+        let hidden = PortraitFeedUploaderRowContent(
+            owner: owner, fanCountText: "粉丝 1.2万", showsUploader: false, showsFollowerCount: false)
+        XCTAssertFalse(hidden.isVisible)
+        // Before the profile loads the count is unknown and stays hidden.
+        let loading = PortraitFeedUploaderRowContent(
+            owner: owner, fanCountText: "粉丝 -", showsUploader: true, showsFollowerCount: true)
+        XCTAssertNil(loading.followerText)
+        XCTAssertTrue(loading.isVisible)
+        let noOwner = PortraitFeedUploaderRowContent(
+            owner: nil, fanCountText: "粉丝 1.2万", showsUploader: true, showsFollowerCount: true)
+        XCTAssertFalse(noOwner.isVisible)
+    }
     func testPlaybackModeIsIncludedInSettingsBackup() {
         XCTAssertTrue(SettingsBackupKeyFilter.isEligibleKey("cc.bili.home.videoPlaybackMode.v1"))
     }

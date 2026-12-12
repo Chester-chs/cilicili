@@ -2379,6 +2379,11 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
         else { return nil }
         return PlayerPortraitFeedEntry(action: enter)
     }
+    private var portraitFeedUploaderAccessory: AnyView? {
+        guard isPortraitFeedChromeActive else { return nil }
+        return AnyView(
+            PortraitFeedUploaderRow(store: detailViewModel.descriptionRenderStore, libraryStore: libraryStore))
+    }
     private var portraitFeedFullscreenToggleOverride: PlayerFullscreenToggleOverride? {
         guard portraitFeedShowsRotateControl else { return nil }
         let onRequestFullscreen = onRequestFullscreen
@@ -2486,6 +2491,7 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                         ).environment(\.playerNativeControlMetrics, dynamicMetrics)
                             .environment(\.playerFullscreenToggleOverride, portraitFeedFullscreenToggleOverride)
                             .environment(\.playerPortraitFeedEntry, portraitFeedEntry)
+                            .environment(\.playerControlsTopAccessory, portraitFeedUploaderAccessory)
                             .zIndex(3)
                         PlayerFullscreenScreenLockOverlay(
                             isFullscreenActive: isFullscreenOverlayActive && !isAudioOnlyPlayback,
@@ -3484,7 +3490,7 @@ extension VideoDetailShellSurfaceHost: PortraitFeedPagingPresenting {
     }
     /// A detail page that enters the portrait player from its 竖屏 button gets the paging views then.
     func attachPortraitFeedPagingIfNeeded() {
-        guard !isTornDown, portraitFeedPagingViews == nil, let session = detailViewModel.portraitFeed else { return }
+        guard !isTornDown, portraitFeedPagingViews == nil, let session = detailViewModel?.portraitFeed else { return }
         installPortraitFeedPaging(for: session)
         setNeedsLayout()
     }
@@ -3493,8 +3499,8 @@ extension VideoDetailShellSurfaceHost: PortraitFeedPagingPresenting {
     fileprivate func applyPortraitFeedVideoLift() {
         // Pages that never showed the portrait player keep their layers untouched.
         guard portraitFeedPagingViews != nil else { return }
-        let isActive = detailViewModel.isPortraitFeedPresentationActive && rotationCoordinator.isPortraitFullscreen
-            && !rotationCoordinator.layoutLandscape
+        let isActive = detailViewModel?.isPortraitFeedPresentationActive == true
+            && rotationCoordinator.isPortraitFullscreen && !rotationCoordinator.layoutLandscape
         func translation(forAspectRatio aspectRatio: CGFloat) -> CGAffineTransform {
             guard isActive else { return .identity }
             let lift = PortraitFeedChromePolicy.videoLift(containerSize: bounds.size, aspectRatio: aspectRatio)
