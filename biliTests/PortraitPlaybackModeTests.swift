@@ -462,9 +462,12 @@ final class PortraitPlaybackModeTests: XCTestCase {
                 containerSize: CGSize(width: 375, height: 667), aspectRatio: 1.06, topSafeInset: 20))
     }
     func testInteractionColumnSitsBelowTheMiddleAndClearOfTheBottomControls() {
+        let inset = PortraitFeedChromePolicy.interactionTrailingInset
+        XCTAssertEqual(inset, 10)
         for size in iPhonePortraitSizes {
             let sizing = PortraitFeedChromePolicy.interactionMetrics(containerWidth: size.width)
             XCTAssertTrue((40...48).contains(sizing.side), "\(size)")
+            XCTAssertLessThanOrEqual(inset + sizing.side, PortraitFeedChromePolicy.uploaderTrailingClearance)
             // Like, comments, coin and favorite.
             let height = sizing.side * 4 + sizing.spacing * 3
             let center = size.height / 2 + PortraitFeedChromePolicy.columnCenterOffset(containerHeight: size.height)

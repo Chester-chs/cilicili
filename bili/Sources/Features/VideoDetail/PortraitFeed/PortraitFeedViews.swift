@@ -56,11 +56,8 @@ nonisolated enum PortraitFeedChromePolicy {
         guard let size = image?.size, size.width > 0, size.height > 0 else { return 0 }
         return size.width / size.height
     }
-    /// Same trailing inset as the fullscreen lock button in portrait, so both line up.
-    static func trailingInset(containerSize: CGSize) -> CGFloat {
-        PlayerFullscreenScreenLockPolicy.trailingInset(
-            containerSize: containerSize, trailingSafeInset: 0, isLandscape: false)
-    }
+    /// Leave room for the glass rim and expanded touch targets without moving other player controls.
+    static let interactionTrailingInset: CGFloat = 10
 }
 
 /// Top-leading button of the portrait player for landscape sources: collapses to the regular detail page.
@@ -202,7 +199,7 @@ struct PortraitFeedInteractionColumn: View {
                     accessibilityIdentifier: "ui.player.portraitFeed.favorite", isDisabled: store.isMutatingFavorite,
                     action: onFavorite)
             }
-            .padding(.trailing, PortraitFeedChromePolicy.trailingInset(containerSize: proxy.size))
+            .padding(.trailing, PortraitFeedChromePolicy.interactionTrailingInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             .offset(y: PortraitFeedChromePolicy.columnCenterOffset(containerHeight: proxy.size.height))
         }
