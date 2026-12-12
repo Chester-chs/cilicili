@@ -829,6 +829,7 @@ import UIKit
     var isSyncingInnerScroll: Bool { isSyncingInner }
     var boundTopEdgeContainerViewForTesting: UIView? { topEdgeBinding.boundContainerView }
     func setPageColorScheme(_ colorScheme: ColorScheme?) {
+        let changed = pageColorScheme != colorScheme
         pageColorScheme = colorScheme
         let style: UIUserInterfaceStyle =
             colorScheme.map { $0 == .dark ? .dark : .light } ?? .unspecified
@@ -838,6 +839,21 @@ import UIKit
         if sheetView.overrideUserInterfaceStyle != style {
             sheetView.overrideUserInterfaceStyle = style
         }
+        guard changed else { return }
+        // Both edge effects depend on the page appearance: the bottom toolbar follows it, and the top effect waits
+        // for the window to match it (#79).
+        refreshTopEdgeEffectBinding(force: false)
+        refreshBottomEdgeEffectBinding(force: true)
+    }
+    /// The status bar also acts as a container for the top edge effect of a scroll view below it, and it follows the
+    /// window. Light-mode playback keeps the window dark for status-bar contrast until the paused sheet has settled
+    /// over it, and a light page's top edge effect under that dark status bar mixes both appearances, which iOS 26
+    /// draws as stripes (#79). The effect therefore waits until the window matches the page appearance.
+    private var windowAppearanceMatchesPage: Bool {
+        guard let pageColorScheme,
+            let windowStyle = outerScrollView.window?.rootViewController?.view.traitCollection.userInterfaceStyle
+        else { return true }
+        return windowStyle == (pageColorScheme == .dark ? .dark : .light)
     }
     func install(in container: UIView, wrapping slideView: UIView, innerScrollView: UIScrollView) {
         self.containerView = container
@@ -894,6 +910,11 @@ import UIKit
                 cachedToolbar = nil
                 lastBottomEdgeEnabled = false
                 lastBottomEdgeActiveTab = isActiveTab
+            } else {
+                // Off screen, e.g. under another pushed page: give the shared toolbar its own appearance back. The
+                // reset state makes the next refresh after the page returns hold it again (#79).
+                bottomEdgeBinding.releaseContainerAppearance()
+                lastBottomEdgeEnabled = false
             }
             return
         }
@@ -1015,7 +1036,7 @@ import UIKit
         let ratio = configuration.collapsedHeaderRatio(forOuterOffset: currentOuterOffset)
         let shouldEnable =
             configuration.isCompactStacked && configuration.isPausedCoverMode
-            && (lastTopEdgeEnabled ? ratio >= 0.85 : ratio >= 0.98)
+            && (lastTopEdgeEnabled ? ratio >= 0.85 : ratio >= 0.98) && windowAppearanceMatchesPage
         if outerScrollView.backgroundColor != .clear { outerScrollView.backgroundColor = .clear }
         let preferredContainer: UIView?
         if shouldEnable, isActiveTab {
