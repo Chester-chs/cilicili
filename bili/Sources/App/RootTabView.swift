@@ -47,6 +47,7 @@ struct RootTabView: View {
     @State var didConsumeStartupUploader = false
     @State var inAppBrowserItem: InAppBrowserItem?
     @State var recentPlaybackPreloadGate = RecentPlaybackPreloadGate()
+    @State var homePortraitFeedOpenGate = HomePortraitFeedOpenGate()
     let shouldStartDetail = ProcessInfo.processInfo.arguments.contains("--start-detail")
     let startBVID = Self.argumentValue(after: "--start-bvid")
     let startLiveRoomID = Self.argumentInt(after: "--start-live-room")
@@ -447,7 +448,7 @@ struct RootTabView: View {
                     actionStore: homeActionStore,
                     launchConfiguration: HomeFeedLaunchConfiguration(
                         autoOpenDetail: shouldAutoOpenDetail, startVideo: startBVID.map(Self.seedVideo),
-                        onVideoSelect: openVideo))
+                        onVideoSelect: openVideo, onFeedVideoSelect: openHomeFeedVideo))
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(.systemBackground))
                     .task {
@@ -609,6 +610,45 @@ struct RootTabView: View {
         withAnimation(.smooth(duration: 0.30)) { appendActiveRootRoute(route) }
     }
     func openVideo(_ video: VideoItem) { openVideoPayload(video: video, route: video, traceSource: "openVideo") }
+    /// Taps in the home feed (Issue #78). Only "推荐" honors the home video playback mode; every other entry
+    /// point, including "热门", deep links, startup restore and picture-in-picture restore, keeps `openVideo`.
+    func openHomeFeedVideo(_ video: VideoItem, mode: HomeFeedMode) {
+        let playbackMode = dependencies.libraryStore.homeVideoPlaybackMode
+        guard mode == .recommend, playbackMode != .classic, HomePortraitPlaybackPolicy.isEligible(video),
+            HomePortraitPlaybackPolicy.isEligibleEnvironment(
+                window: UIApplication.shared.playbackDetailForegroundKeyWindow),
+            let homeViewModel = homeViewModelHolder.viewModel
+        else {
+            openVideo(video)
+            return
+        }
+        let metadataRatio = HomePortraitPlaybackPolicy.metadataAspectRatio(for: video)
+        if playbackMode == .portrait || metadataRatio != nil {
+            if HomePortraitPlaybackPolicy.opensPortraitFeed(mode: playbackMode, aspectRatio: metadataRatio) {
+                openPortraitFeed(startingAt: video, source: homeViewModel)
+            } else {
+                openVideo(video)
+            }
+            return
+        }
+        guard homePortraitFeedOpenGate.begin(video.bvid) else { return }
+        let gate = homePortraitFeedOpenGate
+        Task { @MainActor in
+            let ratio = await HomePortraitPlaybackPolicy.resolvedAspectRatio(for: video)
+            gate.end()
+            if HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .automatic, aspectRatio: ratio) {
+                openPortraitFeed(startingAt: video, source: homeViewModel)
+            } else {
+                openVideo(video)
+            }
+        }
+    }
+    private func openPortraitFeed(startingAt video: VideoItem, source: HomeViewModel) {
+        let session = PortraitFeedSession(startVideo: video, candidates: source.portraitFeedVideos, source: source)
+        openVideoPayload(
+            video: video, route: PortraitFeedRoute(startVideo: video, session: session),
+            traceSource: "openPortraitFeed")
+    }
     func openVideoComment(_ route: VideoCommentRoute) {
         openVideoPayload(video: route.video, route: route, traceSource: "openVideoComment")
     }

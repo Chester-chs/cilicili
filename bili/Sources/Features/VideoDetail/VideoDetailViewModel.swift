@@ -129,7 +129,8 @@ extension UIApplication {
     func configure(
         seedVideo: VideoItem, api: BiliAPIClient, libraryStore: LibraryStore, sessionStore: SessionStore,
         sponsorBlockService: SponsorBlockService,
-        playbackOptions: VideoDetailPlaybackOptions = VideoDetailPlaybackOptions()
+        playbackOptions: VideoDetailPlaybackOptions = VideoDetailPlaybackOptions(),
+        portraitFeed: PortraitFeedSession? = nil
     ) {
         guard viewModel == nil else { return }
         let vm = VideoDetailViewModel(
@@ -137,6 +138,10 @@ extension UIApplication {
             sponsorBlockService: sponsorBlockService, playbackOptions: playbackOptions)
         if let retainedSession = SystemMiniPlayerCoordinator.shared.claimSessionIfMatching(for: seedVideo) {
             vm.adoptRetainedMiniPlayerSession(retainedSession)
+        }
+        if let portraitFeed {
+            vm.portraitFeed = portraitFeed
+            portraitFeed.activate(owner: vm)
         }
         viewModel = vm
         VideoDetailPlaybackLocator.currentViewModel = vm
@@ -389,6 +394,10 @@ extension UIApplication {
     var didResolveCloudHistoryResume = false
     var isAwaitingInitialManualPlayback = false
     var isAwaitingRelatedVideoReturnPlayback = false
+    /// Set when the page was opened in the portrait player from the home feed (Issue #78).
+    var portraitFeed: PortraitFeedSession?
+    /// Comments and related videos are not reloaded while swiping; collapsing to the detail page loads them.
+    var portraitFeedNeedsInlineContentReload = false
     var manuallySelectedPageCID: Int?
     var uploaderInteractionTask: Task<Void, Never>?
     var uploaderInteractionLoadIdentity: String?

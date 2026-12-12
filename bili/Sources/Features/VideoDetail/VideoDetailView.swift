@@ -1204,6 +1204,8 @@ struct VideoDetailView: View {
     private let explicitInitialContentTab: VideoDetailContentTab?
     private let onRequestClose: (() -> Void)?
     private let onPopOne: (() -> Void)?
+    /// Opens the page in the portrait player with swipe paging (Issue #78).
+    private let portraitFeed: PortraitFeedSession?
     @StateObject private var holder = VideoDetailViewModelHolder()
     @StateObject private var runtimeSettings = VideoDetailRuntimeSettingsStore()
     @State private var presentationState: VideoDetailViewPresentationState
@@ -1219,9 +1221,12 @@ struct VideoDetailView: View {
     init(
         seedVideo: VideoItem, playbackOptions: VideoDetailPlaybackOptions = VideoDetailPlaybackOptions(),
         initialCommentAnchor: VideoCommentAnchor? = nil, initialContentTab: VideoDetailContentTab? = nil,
-        onRequestClose: (() -> Void)? = nil, onPopOne: (() -> Void)? = nil
+        onRequestClose: (() -> Void)? = nil, onPopOne: (() -> Void)? = nil,
+        portraitFeed: PortraitFeedSession? = nil
     ) {
         self.seedVideo = seedVideo
+        self.portraitFeed = portraitFeed
+        _hidesSystemChrome = State(initialValue: portraitFeed != nil)
         self.playbackOptions = playbackOptions
         self.explicitInitialContentTab = initialContentTab
         self.onRequestClose = onRequestClose
@@ -1267,18 +1272,24 @@ struct VideoDetailView: View {
                     collapsedHeaderBridge: collapsedHeaderBridge, commentComposerRequestID: commentComposerRequestID,
                     danmakuComposerRequestID: danmakuComposerRequestID, onNavigateBack: popOneVideoLevel)
             } initialContent: {
-                VideoDetailInitialContent(
-                    seedVideo: seedVideo, selectedContentTab: $presentationState.selectedContentTab,
-                    runtimeSettings: runtimeSettings.snapshot,
-                    portraitVideoDefaultStandardAspectEnabled: runtimeSettings.isBound
-                        ? runtimeSettings.portraitVideoDefaultStandardAspectEnabled
-                        : dependencies.libraryStore.videoDetailPortraitDefaultStandardAspectEnabled
-                ).environment(
-                    \.videoDetailStandardHorizontalInset, dependencies.libraryStore.standardPageHorizontalInset
-                ).environment(\.videoDetailActionButtonStyle, dependencies.libraryStore.videoDetailActionButtonStyle)
+                if portraitFeed != nil {
+                    PortraitFeedInitialContent(video: seedVideo).task { configureInitial() }
+                } else {
+                    VideoDetailInitialContent(
+                        seedVideo: seedVideo, selectedContentTab: $presentationState.selectedContentTab,
+                        runtimeSettings: runtimeSettings.snapshot,
+                        portraitVideoDefaultStandardAspectEnabled: runtimeSettings.isBound
+                            ? runtimeSettings.portraitVideoDefaultStandardAspectEnabled
+                            : dependencies.libraryStore.videoDetailPortraitDefaultStandardAspectEnabled
+                    ).environment(
+                        \.videoDetailStandardHorizontalInset, dependencies.libraryStore.standardPageHorizontalInset
+                    ).environment(
+                        \.videoDetailActionButtonStyle, dependencies.libraryStore.videoDetailActionButtonStyle
+                    )
                     .environment(\.showsVideoDetailActionCounts, runtimeSettings.showsActionCounts)
                     .ignoresSafeArea(.container, edges: .trailing)
                     .playbackUnderTransparentNavigationBar(usesTransparentNavigationBar).task { configureInitial() }
+                }
             }.environment(\.videoDetailHasOuterBottomBar, true).modifier(
                 VideoDetailBottomToolbarModifier(
                     isHidden: hidesSystemChrome || hidesBottomToolbarForInlineOverlay,
@@ -1319,7 +1330,7 @@ struct VideoDetailView: View {
         holder.configure(
             seedVideo: seedVideo, api: dependencies.api, libraryStore: dependencies.libraryStore,
             sessionStore: dependencies.sessionStore, sponsorBlockService: dependencies.sponsorBlockService,
-            playbackOptions: playbackOptions)
+            playbackOptions: playbackOptions, portraitFeed: portraitFeed)
     }
     private func clearPerformanceTestCache(bvid: String, mediaURLs: Set<String>) {
         let app = UIApplication.shared

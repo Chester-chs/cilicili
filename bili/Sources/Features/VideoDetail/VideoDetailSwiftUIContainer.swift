@@ -646,7 +646,11 @@ struct VideoRotationFrameReportFloatingWindow: View {
             (isFullscreenStageActive && rotationCoordinator.isInPlaceFullscreen)
             ? false
             : rotationCoordinator.layoutLandscape
-        let effectiveIsPortraitFullscreen = isFullscreenStageActive ? false : rotationCoordinator.isPortraitFullscreen
+        // The portrait player keeps the page laid out fullscreen even while the rotation stage borrows the
+        // surface or a pop gesture runs, so it returns to the same frame it left.
+        let effectiveIsPortraitFullscreen =
+            viewModel.isPortraitFeedPresentationActive
+            || (isFullscreenStageActive ? false : rotationCoordinator.isPortraitFullscreen)
         let targetMode = AdaptiveLayoutPolicy.videoDetailMode(
             containerSize: size, horizontalSizeClass: horizontalSizeClass,
             isFullscreenActive: effectiveIsLandscape || effectiveIsPortraitFullscreen,
@@ -2338,10 +2342,13 @@ struct VideoRotationFrameReportFloatingWindow: View {
         rotationCoordinator: rotationCoordinator,
         libraryStore: libraryStore,
         onImmersiveChanged: { [weak self] active in
-            self?.setImmersivePlayback(active)
+            guard let self else { return }
+            self.setImmersivePlayback(active || self.isPortraitFeedPresentationActive)
         },
         onStageActiveChanged: { [weak self] active in
-            self?.contentController.contentModel.setFullscreenStageActive(active)
+            guard let self else { return }
+            if !active { self.reassertPortraitFeedPresentationIfNeeded() }
+            self.contentController.contentModel.setFullscreenStageActive(active)
         },
         expectedPortraitInlineFrameProvider: { [weak self] portraitSize, hostView in
             self?.expectedPortraitInlinePlayerFrame(in: portraitSize, in: hostView) ?? .zero
@@ -2390,6 +2397,13 @@ struct VideoRotationFrameReportFloatingWindow: View {
             usesTransparentNavigationBar: usesTransparentNavigationBar, onNavigateBack: onNavigateBack)
         super.init(nibName: nil, bundle: nil)
         contentController.rotationDelegate = self
+        if viewModel.isPortraitFeedPresentationActive {
+            // The portrait player starts fullscreen before the first layout, so the detail page never flashes.
+            rotationCoordinator.setPortraitFullscreen(true)
+            fullscreenStage.keepsPortraitFullscreenAfterExit = { [weak self] in
+                self?.isPortraitFeedPresentationActive == true
+            }
+        }
         contentController.contentModel.onActiveSurfaceHostDismantled = { [weak self] host in
             self?.fullscreenStage.handleSurfaceHostDismantled(host)
         }
@@ -2538,6 +2552,7 @@ struct VideoRotationFrameReportFloatingWindow: View {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         isViewActive = true
+        reassertPortraitFeedPresentationIfNeeded()
         updateOrientationLock()
         reconcileTransparentNavigationBarSafeAreaIfNeeded()
         contentController.contentModel.updateUsesVerticalRailInTwoColumnSplit(
@@ -2593,6 +2608,7 @@ struct VideoRotationFrameReportFloatingWindow: View {
         }
         didRegisterNavigationStopCompletion = false
         contentController.viewModel.clearExitingVideoDetailRoute()
+        reassertPortraitFeedPresentationIfNeeded()
         rotationCoordinator.activate(
             isLandscape: resolvedLandscapeForRecovery, isPortraitFullscreen: rotationCoordinator.isPortraitFullscreen)
         contentController.contentModel.updateUsesVerticalRailInTwoColumnSplit(
@@ -3006,6 +3022,12 @@ struct VideoRotationFrameReportFloatingWindow: View {
             fullscreenStage.exitFullscreen()
             return
         }
+        if isPortraitFeedPresentationActive {
+            // Collapsing the portrait player ends it for good; the page continues as a regular detail page
+            // showing the video that was on screen, without interrupting playback.
+            contentController.viewModel.endPortraitFeedPresentation()
+            if !rotationCoordinator.isPortraitFullscreen { rotationCoordinator.setPortraitFullscreen(true) }
+        }
         if rotationCoordinator.isPortraitFullscreen || rotationCoordinator.isInPlaceFullscreen {
             contentController.contentModel.activeSurfaceHost?.requestPlaybackControlsHideForRotation()
             if rotationCoordinator.isPortraitFullscreen {
@@ -3093,6 +3115,7 @@ struct VideoRotationFrameReportFloatingWindow: View {
     }
     private func shouldUseImmersiveChrome(for containerSize: CGSize, isLandscapeFullscreen: Bool) -> Bool {
         if isLandscapeFullscreen || rotationCoordinator.isPortraitFullscreen || rotationCoordinator.isInPlaceFullscreen
+            || isPortraitFeedPresentationActive
         {
             return true
         }
@@ -3234,7 +3257,7 @@ struct VideoRotationFrameReportFloatingWindow: View {
             currentPlayerHeight: nil,
             isPlaybackActive: true,
             isLandscape: false,
-            isPortraitFullscreen: false,
+            isPortraitFullscreen: isPortraitFeedPresentationActive,
             fullscreenContentFrameSize: portraitSize,
             horizontalSizeClass: .compact
         )
@@ -3296,6 +3319,29 @@ struct VideoRotationFrameReportFloatingWindow: View {
     }
 }
 
+// MARK: - Home portrait player (Issue #78)
+
+extension VideoDetailRotationBridgeViewController {
+    fileprivate var isPortraitFeedPresentationActive: Bool {
+        contentController.viewModel.isPortraitFeedPresentationActive
+    }
+    /// Portrait fullscreen is the portrait player's resting state. Leaving it for landscape, or a cancelled pop
+    /// gesture that deactivated the rotation state, brings it back.
+    fileprivate func reassertPortraitFeedPresentationIfNeeded() {
+        guard isPortraitFeedPresentationActive, !rotationCoordinator.isPortraitFullscreen else { return }
+        rotationCoordinator.setPortraitFullscreen(true)
+    }
+    /// Only the left-edge pop returns to the home feed; the full-width content pop would fight with seeking.
+    fileprivate func portraitFeedAllowsSystemBackGesture(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let navigationController, gestureRecognizer === navigationController.interactivePopGestureRecognizer,
+            !fullscreenStage.isActive, !rotationCoordinator.isSystemRotationTransitioning,
+            navigationController.viewControllers.count > 1, navigationController.transitionCoordinator == nil,
+            contentController.contentModel.activeSurfaceHost?.isScreenLocked != true
+        else { return false }
+        return true
+    }
+}
+
 extension VideoDetailRotationBridgeViewController: VideoDetailRotationBridgeDelegate {
     func requestVideoDetailFullscreen() { requestFullscreen() }
     func requestVideoDetailExitFullscreen() { requestExitFullscreen() }
@@ -3308,6 +3354,11 @@ extension VideoDetailRotationBridgeViewController: UIGestureRecognizerDelegate {
     }
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard isSystemBackGesture(gestureRecognizer) else { return true }
+        if isPortraitFeedPresentationActive {
+            let allows = portraitFeedAllowsSystemBackGesture(gestureRecognizer)
+            if allows { contentController.markSystemBackGestureShouldBegin() }
+            return allows
+        }
         guard !rotationCoordinator.isAnyFullscreen else { return false }
         guard !contentController.hasActiveSplitColumnOverlay else { return false }
         guard let navigationController, navigationController.viewControllers.count > 1,
@@ -3329,6 +3380,7 @@ extension VideoDetailRotationBridgeViewController: UIGestureRecognizerDelegate {
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard isSystemBackGesture(gestureRecognizer) else { return true }
+        if isPortraitFeedPresentationActive { return portraitFeedAllowsSystemBackGesture(gestureRecognizer) }
         guard !rotationCoordinator.isAnyFullscreen else { return false }
         guard !contentController.hasActiveSplitColumnOverlay else { return false }
         guard

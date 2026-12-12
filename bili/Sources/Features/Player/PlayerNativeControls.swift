@@ -302,7 +302,18 @@ struct PlayerNativeEdgeTimestampLabel: View {
     }
 }
 
+/// Replaces the bottom-right fullscreen button, e.g. the portrait player's rotate button for landscape videos.
+struct PlayerFullscreenToggleOverride {
+    let systemName, accessibilityLabel, accessibilityIdentifier: String
+    let action: () -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var playerFullscreenToggleOverride: PlayerFullscreenToggleOverride? = nil
+}
+
 struct PlayerNativeControlButtonRow: View {
+    @Environment(\.playerFullscreenToggleOverride) private var fullscreenToggleOverride
     let clock: PlayerPlaybackClock
     let metrics: PlayerNativeControlMetrics
     let layout: BiliPlayerControlLayout
@@ -338,7 +349,13 @@ struct PlayerNativeControlButtonRow: View {
                         accessibilityIdentifier: "ui.player.danmaku.toggle", metrics: metrics,
                         action: actions.onToggleDanmaku)
                 }
-                if canToggleFullscreen {
+                if canToggleFullscreen, let fullscreenToggleOverride {
+                    PlayerNativeGlassIconButton(
+                        systemName: fullscreenToggleOverride.systemName,
+                        accessibilityLabel: fullscreenToggleOverride.accessibilityLabel,
+                        accessibilityIdentifier: fullscreenToggleOverride.accessibilityIdentifier, metrics: metrics,
+                        action: fullscreenToggleOverride.action)
+                } else if canToggleFullscreen {
                     PlayerNativeGlassIconButton(systemName: isFullscreenActive
                             ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                         accessibilityLabel: isFullscreenActive ? "退出全屏" : "全屏",

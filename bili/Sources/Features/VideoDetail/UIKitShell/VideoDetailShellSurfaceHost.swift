@@ -716,6 +716,9 @@ struct VideoDetailFullscreenBatteryStatus: View {
     private var isRotationChromePrewarming = false
     private(set) var isRotationChromePrewarmed = false
     private(set) var isTornDown = false
+    /// Portrait player paging (Issue #78); only installed on pages opened from the home portrait feed.
+    private var portraitFeedPagingViews: PortraitFeedSurfacePagingViews?
+    private var portraitFeedPagingOffset: CGFloat = 0
     var isTransferredToSystemMiniPlayer: Bool { detailViewModel?.didTransferToSystemMiniPlayer == true }
     private var canMutateBoundPlayer: Bool { !isTornDown && !isTransferredToSystemMiniPlayer }
     #if DEBUG
@@ -850,6 +853,7 @@ struct VideoDetailFullscreenBatteryStatus: View {
             bindNativeFullScreenPresentation(for: state.playerViewModel)
             if usesSystemControlsUI { installNativeSystemControlsAccessoriesIfNeeded() }
         }
+        if let portraitFeed = detailViewModel.portraitFeed { installPortraitFeedPaging(for: portraitFeed) }
     }
     private func bindNativeFullScreenPresentation(for playerViewModel: PlayerStateViewModel) {
         nativeFullScreenPresentationCancellable = playerViewModel.$isNativeFullScreenPresented.removeDuplicates()
@@ -1820,7 +1824,8 @@ struct VideoDetailFullscreenBatteryStatus: View {
             let targetCenter = CGPoint(x: bounds.midX, y: bounds.midY)
             if playerContentContainerView.center != targetCenter { playerContentContainerView.center = targetCenter }
             if playerFadeCoverView.center != targetCenter { playerFadeCoverView.center = targetCenter }
-            let targetTy: CGFloat = clampedSlide <= 0.5 ? 0 : -clampedSlide
+            let targetTy: CGFloat = (clampedSlide <= 0.5 ? 0 : -clampedSlide) + portraitFeedPagingOffset
+            layoutPortraitFeedNeighbor()
             let targetTransform: CGAffineTransform =
                 targetTy == 0 ? .identity : CGAffineTransform(translationX: 0, y: targetTy)
             if abs(playerContentContainerView.transform.ty - targetTy) > 0.01
@@ -1957,6 +1962,7 @@ struct VideoDetailFullscreenBatteryStatus: View {
         playbackTransitionImageView.image = nil
         playbackTransitionImageView.isHidden = true
         playbackTransitionImageView.removeFromSuperview()
+        tearDownPortraitFeedPaging()
         surfaceHostView.tearDown()
         surfaceHostView.removeFromSuperview()
         nativeDanmakuController.stop()
@@ -2326,6 +2332,31 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
     private var danmakuCanvasSize: CGSize? { state.danmakuCanvasSize }
     private var isLandscape: Bool { rotationCoordinator.chromeLandscape }
     private var isPortraitFullscreen: Bool { rotationCoordinator.isPortraitFullscreen }
+    /// The home portrait player (Issue #78): fullscreen while the phone is upright, with paging gestures.
+    private var isPortraitFeedChromeActive: Bool {
+        isPortraitFullscreen && !isLandscape && !isAudioOnlyPlayback && detailViewModel.isPortraitFeedPresentationActive
+    }
+    /// Landscape sources get a rotate button and a top-leading collapse chevron instead of the collapse button.
+    private var portraitFeedShowsRotateControl: Bool {
+        isPortraitFeedChromeActive && videoAspectRatio > PortraitFeedChromePolicy.landscapeAspectRatioThreshold
+    }
+    private var portraitFeedGestures: PlayerSurfacePortraitFeedGestures? {
+        guard isPortraitFeedChromeActive, let session = detailViewModel.portraitFeed else { return nil }
+        let detailViewModel = detailViewModel
+        return PlayerSurfacePortraitFeedGestures(
+            onLike: { detailViewModel.likeFromPortraitFeedGesture() },
+            onPagingBegan: { session.beginPagingGesture() },
+            onPagingChanged: { session.updatePagingGesture(translationY: $0) },
+            onPagingEnded: { session.endPagingGesture(translationY: $0, velocityY: $1, cancelled: $2) },
+            onAccessibilityPage: { session.page($0) })
+    }
+    private var portraitFeedFullscreenToggleOverride: PlayerFullscreenToggleOverride? {
+        guard portraitFeedShowsRotateControl else { return nil }
+        let onRequestFullscreen = onRequestFullscreen
+        return PlayerFullscreenToggleOverride(
+            systemName: PortraitFeedChromePolicy.rotateSymbolName, accessibilityLabel: "横屏全屏播放",
+            accessibilityIdentifier: "ui.player.portraitFeed.rotate", action: onRequestFullscreen)
+    }
     init(
         detailViewModel: VideoDetailViewModel, state: VideoDetailShellSurfaceHost.State,
         playbackControlsVisibility: PlayerPlaybackControlsVisibilityModel,
@@ -2405,7 +2436,8 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                             isScreenLocked: isScreenLocked,
                             onLockedSingleTap: { screenLockModel.toggleUnlockButtonVisibility() },
                             onRequestFullscreen: renderContext.configuration.onRequestFullscreen,
-                            onExitFullscreen: renderContext.configuration.onExitFullscreen
+                            onExitFullscreen: renderContext.configuration.onExitFullscreen,
+                            portraitFeedGestures: portraitFeedGestures
                         ).zIndex(1)
                         BiliPlayerSurfaceOverlayLayer(
                             state: chromeState, speedBoostModel: renderContext.speedBoostModel,
@@ -2422,7 +2454,9 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                             usesEdgeToEdgeBottomProgress: usesUnifiedBottomProgressBar,
                             scrubState: renderContext.seekPreviewModel.scrubState,
                             allowsProgressOnlyOverlay: renderContext.configuration.showsPlaybackControls
-                        ).environment(\.playerNativeControlMetrics, dynamicMetrics).zIndex(3)
+                        ).environment(\.playerNativeControlMetrics, dynamicMetrics)
+                            .environment(\.playerFullscreenToggleOverride, portraitFeedFullscreenToggleOverride)
+                            .zIndex(3)
                         PlayerFullscreenScreenLockOverlay(
                             isFullscreenActive: isFullscreenOverlayActive && !isAudioOnlyPlayback,
                             isLocked: isScreenLocked,
@@ -3007,7 +3041,9 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
             showsActivePlaybackControls: renderState.showsActivePlaybackControls,
             playbackControlsOpacity: playbackControlsVisibility.opacity,
             playbackControlsAllowsHitTesting: playbackControlsVisibility.acceptsHitTesting,
-            topLeadingControlsAccessory: context.configuration.topLeadingControlsAccessory,
+            topLeadingControlsAccessory: portraitFeedShowsRotateControl
+                ? AnyView(PortraitFeedCollapseButton(action: onExitFullscreen))
+                : context.configuration.topLeadingControlsAccessory,
             topCenterControlsAccessory: showsFullscreenStatusControls
                 ? AnyView(
                     VideoDetailFullscreenStatusBarView(
@@ -3388,5 +3424,86 @@ private struct VideoDetailFullscreenStatusBarView: View {
             }
         }.frame(maxWidth: metrics.maxChromeWidth ?? .infinity).frame(maxWidth: .infinity, alignment: .center)
             .biliLiquidGlassForeground(shadowOpacity: 0.20)
+    }
+}
+
+// MARK: - Portrait player paging (Issue #78)
+
+extension VideoDetailShellSurfaceHost: PortraitFeedPagingPresenting {
+    fileprivate func installPortraitFeedPaging(for session: PortraitFeedSession) {
+        guard portraitFeedPagingViews == nil else { return }
+        let views = PortraitFeedSurfacePagingViews()
+        portraitFeedPagingViews = views
+        playerClipContainerView.insertSubview(views.neighborImageView, belowSubview: playerContentContainerView)
+        playerContentContainerView.insertSubview(views.placeholderImageView, aboveSubview: playbackTransitionImageView)
+        views.placeholderImageView.pinEdges(to: playerContentContainerView)
+        session.pagingPresenter = self
+    }
+    fileprivate func tearDownPortraitFeedPaging() {
+        guard let views = portraitFeedPagingViews else { return }
+        views.tearDown()
+        views.neighborImageView.removeFromSuperview()
+        views.placeholderImageView.removeFromSuperview()
+        portraitFeedPagingViews = nil
+        portraitFeedPagingOffset = 0
+    }
+    /// Keeps the incoming cover one screen above or below the moving player.
+    fileprivate func layoutPortraitFeedNeighbor() {
+        guard let views = portraitFeedPagingViews, !views.neighborImageView.isHidden, let direction = views.direction
+        else { return }
+        let baseOffset = direction == .next ? bounds.height : -bounds.height
+        views.neighborImageView.frame = bounds.offsetBy(dx: 0, dy: baseOffset + portraitFeedPagingOffset)
+    }
+    var portraitFeedPagingContainerHeight: CGFloat { bounds.height }
+    func portraitFeedPagingDidBegin(previous: VideoItem?, next: VideoItem?) {
+        guard let views = portraitFeedPagingViews, !isTornDown else { return }
+        requestPlaybackControlsHideForRotation()
+        views.prepareImages(for: [next, previous].compactMap { $0 })
+    }
+    func portraitFeedPagingUpdate(offset: CGFloat, direction: PortraitFeedDirection?, neighbor: VideoItem?) {
+        guard let views = portraitFeedPagingViews, !isTornDown, !isContentLoanedToFullscreenStage else { return }
+        views.showNeighbor(neighbor, direction: direction)
+        portraitFeedPagingOffset = offset
+        updatePausedHeaderClipLayout()
+    }
+    func portraitFeedPagingFinish(
+        direction: PortraitFeedDirection?, neighbor: VideoItem?, velocity: CGFloat,
+        completion: @escaping @MainActor () -> Void
+    ) {
+        guard let views = portraitFeedPagingViews, !isTornDown, !isContentLoanedToFullscreenStage else {
+            portraitFeedPagingOffset = 0
+            completion()
+            return
+        }
+        let committedNeighbor: VideoItem? = direction == nil ? nil : neighbor
+        if let direction, let committedNeighbor { views.showNeighbor(committedNeighbor, direction: direction) }
+        let height = max(bounds.height, 1)
+        let targetOffset: CGFloat = committedNeighbor == nil ? 0 : (direction == .next ? -height : height)
+        let distance = abs(targetOffset - portraitFeedPagingOffset)
+        let reducesMotion = UIAccessibility.isReduceMotionEnabled
+        let springVelocity: CGFloat = reducesMotion || distance < 1 ? 0 : min(abs(velocity) / distance, 6)
+        UIView.animate(
+            withDuration: reducesMotion ? 0.18 : 0.32, delay: 0, usingSpringWithDamping: reducesMotion ? 1 : 0.9,
+            initialSpringVelocity: springVelocity, options: [.beginFromCurrentState, .allowUserInteraction]
+        ) {
+            self.portraitFeedPagingOffset = targetOffset
+            self.updatePausedHeaderClipLayout()
+        } completion: { _ in
+            if let committedNeighbor { self.portraitFeedPagingViews?.showPlaceholder(for: committedNeighbor) }
+            self.portraitFeedPagingViews?.hideNeighbor()
+            UIView.performWithoutAnimation {
+                self.portraitFeedPagingOffset = 0
+                self.updatePausedHeaderClipLayout()
+            }
+            completion()
+        }
+    }
+    func portraitFeedPagingDidSettle(switchedTo video: VideoItem?) {
+        guard let views = portraitFeedPagingViews else { return }
+        guard video != nil, let detailViewModel else {
+            views.hidePlaceholder(animated: true)
+            return
+        }
+        views.hidePlaceholderOnFirstFrame(of: detailViewModel.$stablePlayerViewModel.eraseToAnyPublisher())
     }
 }
