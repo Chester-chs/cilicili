@@ -2400,6 +2400,8 @@ struct VideoRotationFrameReportFloatingWindow: View {
         if viewModel.isPortraitFeedPresentationActive {
             // The portrait player starts fullscreen before the first layout, so the detail page never flashes.
             rotationCoordinator.setPortraitFullscreen(true)
+            viewModel.portraitFeed?.interactionActions = PortraitFeedInteractionActions(
+                showCoinPicker: onShowCoinPicker, showFavoriteFolders: onShowFavoriteFolders)
             fullscreenStage.keepsPortraitFullscreenAfterExit = { [weak self] in
                 self?.isPortraitFeedPresentationActive == true
             }

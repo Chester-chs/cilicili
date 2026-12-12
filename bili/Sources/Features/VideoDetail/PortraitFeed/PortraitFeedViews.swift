@@ -6,6 +6,15 @@ nonisolated enum PortraitFeedChromePolicy {
     /// Square and near-square sources keep the collapse button: rotating them would not enlarge the picture.
     static let landscapeAspectRatioThreshold: CGFloat = 1.05
     static let rotateSymbolName = "rectangle.portrait.rotate"
+    /// The interaction column sits a little below the middle; the lock button moves up above it with a clear gap.
+    static let columnCenterOffset: CGFloat = 30
+    static let interactionSpacing: CGFloat = 16
+    static let lockLift: CGFloat = 124
+    /// Same trailing inset as the fullscreen lock button in portrait, so both line up.
+    static func trailingInset(containerSize: CGSize) -> CGFloat {
+        PlayerFullscreenScreenLockPolicy.trailingInset(
+            containerSize: containerSize, trailingSafeInset: 0, isLandscape: false)
+    }
 }
 
 /// Top-leading button of the portrait player for landscape sources: collapses to the regular detail page.
@@ -19,35 +28,72 @@ struct PortraitFeedCollapseButton: View {
     }
 }
 
-/// Like button of the portrait player's control row; behaves like the detail page's like button.
-struct PortraitFeedLikeButton: View {
+/// Right-side column of the portrait player: like, coin and favorite, below the lock button. Each button acts like
+/// its counterpart on the detail page.
+struct PortraitFeedInteractionColumn: View {
+    @Environment(\.playerNativeControlMetrics) private var metrics
+    @ObservedObject var store: VideoDetailInteractionRenderStore
+    let onLike: () -> Void
+    let onCoin: () -> Void
+    let onFavorite: () -> Void
+    var body: some View {
+        let state = store.interactionState
+        GeometryReader { proxy in
+            VStack(spacing: PortraitFeedChromePolicy.interactionSpacing) {
+                PortraitFeedInteractionButton(
+                    systemName: state.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup", isActive: state.isLiked,
+                    accessibilityLabel: state.isLiked ? "取消点赞" : "点赞",
+                    accessibilityIdentifier: "ui.player.portraitFeed.like", isDisabled: store.isMutatingLike,
+                    action: onLike)
+                PortraitFeedInteractionButton(
+                    systemName: state.isCoined ? BiliCoinSymbol.filled : BiliCoinSymbol.outline,
+                    isActive: state.isCoined, accessibilityLabel: state.isCoined ? "已投币" : "投币",
+                    accessibilityIdentifier: "ui.player.portraitFeed.coin", isDisabled: store.isMutatingCoin,
+                    action: onCoin)
+                PortraitFeedInteractionButton(
+                    systemName: state.isFavorited ? "star.fill" : "star", isActive: state.isFavorited,
+                    accessibilityLabel: state.isFavorited ? "已收藏" : "收藏",
+                    accessibilityIdentifier: "ui.player.portraitFeed.favorite", isDisabled: store.isMutatingFavorite,
+                    action: onFavorite)
+            }
+            .padding(.trailing, PortraitFeedChromePolicy.trailingInset(containerSize: proxy.size))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .offset(y: PortraitFeedChromePolicy.columnCenterOffset)
+        }
+    }
+}
+
+struct PortraitFeedInteractionButton: View {
     @Environment(\.playerNativeControlMetrics) private var metrics
     @Environment(\.appThemeTintColor) private var appTintColor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ObservedObject var store: VideoDetailInteractionRenderStore
+    let systemName: String
+    let isActive: Bool
+    let accessibilityLabel, accessibilityIdentifier: String
+    let isDisabled: Bool
     let action: () -> Void
     var body: some View {
-        let isLiked = store.interactionState.isLiked
-        let icon = Image(systemName: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-            .font(.system(size: metrics.iconSize, weight: .semibold))
-            .frame(width: metrics.controlHeight, height: metrics.controlHeight)
+        let side = max(metrics.controlHeight, 40)
+        let icon = Image(systemName: systemName)
+            .font(.system(size: max(metrics.iconSize + 1, 15), weight: .semibold))
+            .frame(width: side, height: side)
         Button {
             Haptics.light()
             action()
         } label: {
-            if isLiked {
+            if isActive {
                 if reduceMotion {
                     icon.foregroundStyle(appTintColor)
                 } else {
                     icon.foregroundStyle(appTintColor).contentTransition(.symbolEffect(.replace))
                 }
             } else if reduceMotion {
-                icon
+                icon.foregroundStyle(Color.white)
             } else {
-                icon.contentTransition(.symbolEffect(.replace))
+                icon.foregroundStyle(Color.white).contentTransition(.symbolEffect(.replace))
             }
-        }.disabled(store.isMutatingLike).biliPlayerCompactGlassCircle(metrics: metrics)
-            .accessibilityLabel(isLiked ? "取消点赞" : "点赞").accessibilityIdentifier("ui.player.portraitFeed.like")
+        }.disabled(isDisabled).biliPlayerCompactGlassCircle(metrics: metrics)
+            .accessibilityLabel(accessibilityLabel).accessibilityIdentifier(accessibilityIdentifier)
     }
 }
 

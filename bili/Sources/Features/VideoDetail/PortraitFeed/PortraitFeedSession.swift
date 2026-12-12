@@ -103,6 +103,8 @@ nonisolated enum PortraitFeedPagingPolicy {
     @Published private(set) var isLoadingMore = false
     private weak var source: (any PortraitFeedSource)?
     weak var pagingPresenter: (any PortraitFeedPagingPresenting)?
+    /// The detail page's coin and favorite sheets, used by the portrait player's interaction column.
+    var interactionActions: PortraitFeedInteractionActions?
     private(set) weak var owner: VideoDetailViewModel?
     private var loadMoreTask: Task<Void, Never>?
     private var neighborPreloadTask: Task<Void, Never>?
@@ -315,6 +317,11 @@ extension VideoItem {
         guard let picture = pic?.normalizedBiliURL(), !picture.isEmpty else { return nil }
         return URL(string: picture)
     }
+}
+
+struct PortraitFeedInteractionActions {
+    let showCoinPicker: () -> Void
+    let showFavoriteFolders: () -> Void
 }
 
 /// Navigation route for a detail page opened in the portrait player. Hashing by session keeps the page alive

@@ -2348,6 +2348,22 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
             onPagingEnded: { session.endPagingGesture(translationY: $0, velocityY: $1, cancelled: $2) },
             onAccessibilityPage: { session.page($0) })
     }
+    /// Like, coin and favorite in a right-side column below the lock button, as in the official portrait player.
+    private var portraitFeedInteractionColumn: some View {
+        let detailViewModel = detailViewModel
+        let actions = detailViewModel.portraitFeed?.interactionActions
+        return PortraitFeedInteractionColumn(
+            store: detailViewModel.interactionRenderStore,
+            onLike: { detailViewModel.togglePortraitFeedLike() },
+            onCoin: {
+                playbackControlsVisibility.cancelAutoHide()
+                actions?.showCoinPicker()
+            },
+            onFavorite: {
+                playbackControlsVisibility.cancelAutoHide()
+                actions?.showFavoriteFolders()
+            })
+    }
     private var portraitFeedFullscreenToggleOverride: PlayerFullscreenToggleOverride? {
         guard portraitFeedShowsRotateControl else { return nil }
         let onRequestFullscreen = onRequestFullscreen
@@ -2463,7 +2479,16 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                             playbackControlsOpacity: playbackControlsVisibility.opacity,
                             playbackControlsAllowsHitTesting: playbackControlsVisibility.acceptsHitTesting,
                             onToggleLock: toggleFullscreenScreenLock
-                        ).environment(\.playerNativeControlMetrics, dynamicMetrics).zIndex(4.5)
+                        ).environment(\.playerNativeControlMetrics, dynamicMetrics)
+                            .offset(y: isPortraitFeedChromeActive ? -PortraitFeedChromePolicy.lockLift : 0).zIndex(4.5)
+                        if isPortraitFeedChromeActive, !isScreenLocked {
+                            portraitFeedInteractionColumn
+                                .opacity(renderState.showsActivePlaybackControls ? playbackControlsVisibility.opacity : 0)
+                                .allowsHitTesting(
+                                    renderState.showsActivePlaybackControls
+                                        && playbackControlsVisibility.acceptsHitTesting)
+                                .environment(\.playerNativeControlMetrics, dynamicMetrics).zIndex(4.6)
+                        }
                         if isAudioOnlyPlayback { persistentMoreControlsButton(contentInsets: videoInsets) }
                         if runtimeSettings.playerPerformanceOverlayEnabled {
                             performanceOverlay(contentInsets: videoInsets, in: proxy.size).zIndex(8)
@@ -2865,13 +2890,10 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
         }
     }
     private var trailingDanmakuAndMoreControlsAccessory: some View {
-        let detailViewModel = detailViewModel
-        return VideoDetailTrailingDanmakuAndMoreControlsGroup(
+        VideoDetailTrailingDanmakuAndMoreControlsGroup(
             usesFullscreenStatusChrome: usesFullscreenStatusChrome, onOpenDanmakuComposer: onOpenDanmakuComposer,
             onMorePressBegan: handleMorePressBegan, onMorePressEnded: handleMorePressEnded,
-            onMoreAction: presentMoreControls,
-            portraitFeedLikeStore: isPortraitFeedChromeActive ? detailViewModel.interactionRenderStore : nil,
-            onPortraitFeedLike: { detailViewModel.togglePortraitFeedLike() })
+            onMoreAction: presentMoreControls)
     }
     private var subtitleControlAvailabilityPublisher: AnyPublisher<Bool, Never> {
         let store = detailViewModel.subtitleRenderStore
@@ -3377,20 +3399,7 @@ private struct VideoDetailTrailingDanmakuAndMoreControlsGroup: View {
     let onMorePressBegan: () -> Void
     let onMorePressEnded: () -> Void
     let onMoreAction: () -> Void
-    /// The portrait player adds a like button in front of the danmaku and settings controls (Issue #78).
-    var portraitFeedLikeStore: VideoDetailInteractionRenderStore? = nil
-    var onPortraitFeedLike: () -> Void = {}
     var body: some View {
-        if let portraitFeedLikeStore {
-            HStack(spacing: metrics.controlSpacing) {
-                PortraitFeedLikeButton(store: portraitFeedLikeStore, action: onPortraitFeedLike)
-                danmakuAndMoreControls
-            }
-        } else {
-            danmakuAndMoreControls
-        }
-    }
-    @ViewBuilder private var danmakuAndMoreControls: some View {
         if usesFullscreenStatusChrome {
             HStack(spacing: 4) {
                 SurfaceOnlyUIKitSendDanmakuButton(metrics: metrics, action: onOpenDanmakuComposer).frame(
