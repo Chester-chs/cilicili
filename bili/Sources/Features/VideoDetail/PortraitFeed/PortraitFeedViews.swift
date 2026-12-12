@@ -79,7 +79,8 @@ struct PortraitFeedUploaderRow: View {
     let onFollow: () -> Void
     var body: some View {
         let content = PortraitFeedUploaderRowContent(
-            owner: store.owner, fanCountText: store.fanCountText, title: store.titleText)
+            owner: store.owner, fanCountText: store.fanCountText, title: store.titleText,
+            notice: store.contentNoticeText)
         if content.isVisible {
             VStack(alignment: .leading, spacing: 8) {
                 if let owner = content.uploader {
@@ -96,6 +97,14 @@ struct PortraitFeedUploaderRow: View {
                 if let title = content.title {
                     Text(title).font(.body).lineLimit(2).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true).allowsHitTesting(false)
+                }
+                if let notice = content.notice {
+                    // As in the official client: an info mark and the notice, e.g. 含AI生成内容.
+                    HStack(spacing: 4) {
+                        Image(systemName: "info.circle").font(.footnote)
+                        Text(notice).font(.footnote).lineLimit(1)
+                    }.opacity(0.8).allowsHitTesting(false).accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("ui.player.portraitFeed.contentNotice")
                 }
             }.padding(.trailing, PortraitFeedChromePolicy.uploaderTrailingClearance)
                 .biliLiquidGlassForeground(shadowOpacity: 0.45)
@@ -132,15 +141,18 @@ nonisolated struct PortraitFeedUploaderRowContent: Equatable {
     let uploader: VideoOwner?
     let followerText: String?
     let title: String?
-    init(owner: VideoOwner?, fanCountText: String, title: String) {
+    let notice: String?
+    init(owner: VideoOwner?, fanCountText: String, title: String, notice: String? = nil) {
         let hasName = owner.map { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty } ?? false
         uploader = hasName ? owner : nil
         let isKnown = !fanCountText.isEmpty && !fanCountText.hasSuffix("-")
         followerText = isKnown && uploader != nil ? fanCountText : nil
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         self.title = trimmedTitle.isEmpty ? nil : trimmedTitle
+        let trimmedNotice = notice?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.notice = trimmedNotice.isEmpty ? nil : trimmedNotice
     }
-    var isVisible: Bool { uploader != nil || title != nil }
+    var isVisible: Bool { uploader != nil || title != nil || notice != nil }
 }
 
 /// Right-side column of the portrait player: like, coin and favorite, below the lock button. Each button acts like

@@ -52,6 +52,21 @@ final class PortraitPlaybackModeTests: XCTestCase {
         XCTAssertTrue(titleOnly.isVisible)
         XCTAssertFalse(PortraitFeedUploaderRowContent(owner: nil, fanCountText: "粉丝 -", title: " ").isVisible)
     }
+    func testContentNoticeComesFromArgueInfo() throws {
+        let json = #"{"bvid":"BV1","title":"t","argue_info":{"argue_msg":"含AI生成内容","argue_type":0,"argue_link":""}}"#
+        let item = try JSONDecoder().decode(VideoItem.self, from: Data(json.utf8))
+        XCTAssertEqual(item.contentNotice, "含AI生成内容")
+        let empty = #"{"bvid":"BV1","title":"t","argue_info":{"argue_msg":"","argue_type":0}}"#
+        XCTAssertNil(try JSONDecoder().decode(VideoItem.self, from: Data(empty.utf8)).contentNotice)
+        let odd = #"{"bvid":"BV1","title":"t","argue_info":{"argue_msg":3}}"#
+        XCTAssertNil(try JSONDecoder().decode(VideoItem.self, from: Data(odd.utf8)).contentNotice)
+        let row = PortraitFeedUploaderRowContent(owner: nil, fanCountText: "粉丝 -", title: "", notice: " 含AI生成内容 ")
+        XCTAssertEqual(row.notice, "含AI生成内容")
+        XCTAssertTrue(row.isVisible)
+        // The full detail's notice survives merging into a feed card's item.
+        let card = video("BV1")
+        XCTAssertEqual(card.mergingFilledValues(from: item).contentNotice, "含AI生成内容")
+    }
     func testPlaybackModeIsIncludedInSettingsBackup() {
         XCTAssertTrue(SettingsBackupKeyFilter.isEligibleKey("cc.bili.home.videoPlaybackMode.v1"))
     }
