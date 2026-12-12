@@ -64,7 +64,8 @@ extension VideoDetailViewModel {
         guard !interactionState.isLiked else { return }
         let bvid = detail.bvid
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            // `toggleLike` flips the current state, so re-check right before it runs: a late tap must not unlike.
+            guard let self, self.detail.bvid == bvid, !self.interactionState.isLiked else { return }
             let succeeded = await self.toggleLike()
             guard !succeeded, self.detail.bvid == bvid, let message = self.interactionMessage, !message.isEmpty else {
                 return
