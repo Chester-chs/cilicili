@@ -633,8 +633,10 @@ struct RootTabView: View {
         }
         guard homePortraitFeedOpenGate.begin(video.bvid) else { return }
         let gate = homePortraitFeedOpenGate
+        let preferredQuality = dependencies.libraryStore.effectivePreferredVideoQuality
         Task { @MainActor in
-            let ratio = await HomePortraitPlaybackPolicy.resolvedAspectRatio(for: video)
+            let ratio = await HomePortraitPlaybackPolicy.resolvedAspectRatio(
+                for: video, preferredQuality: preferredQuality)
             gate.end()
             if HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .automatic, aspectRatio: ratio) {
                 openPortraitFeed(startingAt: video, source: homeViewModel)

@@ -79,22 +79,35 @@ nonisolated enum HomePortraitPlaybackPolicy {
             isDeviceLandscape: UIDevice.current.orientation.isLandscape,
             allowsUnrestrictedRootOrientation: AdaptiveLayoutPolicy.allowsUnrestrictedRootOrientation(for: window))
     }
-    /// Longest wait for a press-started playinfo preload when automatic mode has no dimension metadata.
-    static let automaticModeStreamWaitNanoseconds: UInt64 = 150_000_000
+    /// Longest wait for the playinfo request that pressing the card started, when automatic mode has no
+    /// dimension metadata. Only spent while that request is still in flight.
+    static let automaticModeStreamWaitNanoseconds: UInt64 = 350_000_000
     /// Resolves the aspect ratio for automatic mode: metadata first, then a cached detail, then the playinfo
-    /// that the card press already started loading. The cover image is never used.
-    static func resolvedAspectRatio(for video: VideoItem) async -> Double? {
+    /// preloaded for visible cards or started by the card press. The cover image is never used.
+    /// Preloads are cached under the user's preferred quality, so the lookup must use the same quality.
+    static func resolvedAspectRatio(for video: VideoItem, preferredQuality: Int?) async -> Double? {
         if let ratio = metadataAspectRatio(for: video) { return ratio }
-        if let cached = await VideoPreloadCenter.shared.cachedDetail(for: video.bvid),
+        let center = VideoPreloadCenter.shared
+        if let cached = await center.cachedDetail(for: video.bvid),
             let ratio = metadataAspectRatio(for: video.mergingFilledValues(from: cached))
         {
             return ratio
         }
         guard let cid = video.cid ?? video.pages?.first?.cid else { return nil }
-        let data = await VideoPreloadCenter.shared.cachedOrPendingPlayURL(
-            for: video.bvid, cid: cid, page: nil, waitsForPending: true,
+        // Any cached playable stream reports the frame size, whatever its quality.
+        if let ratio = streamAspectRatio(
+            of: await center.cachedPlayablePlayURL(
+                for: video.bvid, cid: cid, page: nil, preferredQuality: preferredQuality))
+        {
+            return ratio
+        }
+        let pending = await center.cachedOrPendingPlayURL(
+            for: video.bvid, cid: cid, page: nil, waitsForPending: true, preferredQuality: preferredQuality,
             maximumPendingWait: automaticModeStreamWaitNanoseconds)
-        return streamAspectRatio(of: data)
+        if let ratio = streamAspectRatio(of: pending) { return ratio }
+        return streamAspectRatio(
+            of: await center.cachedPlayablePlayURL(
+                for: video.bvid, cid: cid, page: nil, preferredQuality: preferredQuality))
     }
 }
 

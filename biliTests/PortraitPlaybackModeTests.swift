@@ -68,6 +68,17 @@ final class PortraitPlaybackModeTests: XCTestCase {
         let ratio = try XCTUnwrap(HomePortraitPlaybackPolicy.streamAspectRatio(width: 720, height: 1280))
         XCTAssertEqual(ratio, 0.5625, accuracy: 0.0001)
     }
+    func testStreamRatioReadsPreloadedPlayInfo() throws {
+        let json = """
+            {"code":0,"quality":80,"dash":{"duration":60,"video":[
+            {"id":80,"baseUrl":"https://upos.example.com/v.m4s","bandwidth":1000,"codecs":"avc1.640032",
+            "width":1080,"height":1920}],"audio":[]}}
+            """
+        let data = try JSONDecoder().decode(PlayURLData.self, from: Data(json.utf8))
+        let ratio = try XCTUnwrap(HomePortraitPlaybackPolicy.streamAspectRatio(of: data))
+        XCTAssertTrue(HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .automatic, aspectRatio: ratio))
+        XCTAssertNil(HomePortraitPlaybackPolicy.streamAspectRatio(of: nil))
+    }
     func testModeDecision() {
         XCTAssertFalse(HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .classic, aspectRatio: 0.5))
         XCTAssertTrue(HomePortraitPlaybackPolicy.opensPortraitFeed(mode: .portrait, aspectRatio: 16.0 / 9))
