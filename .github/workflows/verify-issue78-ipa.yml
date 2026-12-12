@@ -158,6 +158,10 @@ jobs:
             -only-testing:biliTests/DanmakuSynchronizedLayerTests/testStaticLanesUseFullDurationAndIndependentPools \
             -only-testing:biliTests/RootAppearancePolicyTests \
             -only-testing:biliTests/VideoFullscreenPresentationTests \
+            -only-testing:biliTests/VideoDetailSurfaceHostTests/testPortraitSwipeKeepsTheNextVideoBoundAfterOldPlayerCleanup \
+            -only-testing:biliTests/VideoDetailSurfaceHostTests/testNativeSurfaceIgnoresStaleDetachStopAndMigration \
+            -only-testing:biliTests/VideoDetailSurfaceHostTests/testDirectSurfaceRebindAndIdempotentTeardown \
+            -only-testing:biliTests/PlayerFormalPlaybackConfigurationTests/testBackgroundPlaybackDetachesVisualSinksOnBackgroundAndRestoresOnForeground \
             -only-testing:biliTests/PlayerSurfaceVerticalAdjustmentPolicyTests \
             -only-testing:biliTests/HomeFeedModeSwitchTests \
             -only-testing:biliTests/SettingsBackupTests \
