@@ -276,6 +276,8 @@ import UIKit
     var isSheetInteractive: (() -> Bool)?
     var allowsSimultaneousNestedScroll: (() -> Bool)?
     var onDidMoveToWindowOrLayout: (() -> Void)?
+    private var hasJoinedWindow = false
+    var hasLeftWindow: Bool { hasJoinedWindow && window == nil }
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
@@ -296,6 +298,7 @@ import UIKit
     private var lastLayoutBoundsSize: CGSize = .zero
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window != nil { hasJoinedWindow = true }
         onDidMoveToWindowOrLayout?()
     }
     override func layoutSubviews() {
@@ -451,12 +454,14 @@ import UIKit
     private var topSafeArea: CGFloat = 0
     private var currentRatio: CGFloat = -1
     private var lastSubtitleText: String?
+    private var pendingWindowStyle: UIUserInterfaceStyle?
 
     var onResumePlayback: (() -> Void)?
     var onExpandPausedPlayer: (() -> Void)?
 
     var contentAlphaForTesting: CGFloat { alpha }
     var isBarInteractiveForTesting: Bool { isUserInteractionEnabled }
+    var titleBackdropForTesting: UIColor? { contentContainer.backgroundColor }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -602,6 +607,15 @@ import UIKit
         UITraitCollection(userInterfaceStyle: resolvedUserInterfaceStyle())
     }
 
+    /// During a continuous drag the title is already visible and the list can scroll underneath it, but the
+    /// status bar still uses the old window appearance. Cover each region until the native effect can take over.
+    func setPendingWindowStyle(_ style: UIUserInterfaceStyle?) {
+        guard pendingWindowStyle != style else { return }
+        pendingWindowStyle = style
+        backgroundColor = style.map { $0 == .dark ? UIColor.black : UIColor.white } ?? .clear
+        contentContainer.backgroundColor = style == nil ? .clear : UIColor(VideoDetailTheme.background)
+    }
+
     private func updateResolvedColors() {
         let style = resolvedUserInterfaceStyle()
         if overrideUserInterfaceStyle != style {
@@ -612,7 +626,6 @@ import UIKit
         let secondaryColor = UIColor.secondaryLabel.resolvedColor(with: traits)
         let buttonFill = UIColor.secondarySystemFill.resolvedColor(with: traits)
 
-        backgroundColor = .clear
         titleLabel.textColor = labelColor
         subtitleLabel.textColor = secondaryColor
 
@@ -849,11 +862,12 @@ import UIKit
     /// window. Light-mode playback keeps the window dark for status-bar contrast until the paused sheet has settled
     /// over it, and a light page's top edge effect under that dark status bar mixes both appearances, which iOS 26
     /// draws as stripes (#79). The effect therefore waits until the window matches the page appearance.
-    private var windowAppearanceMatchesPage: Bool {
+    private var mismatchedWindowStyle: UIUserInterfaceStyle? {
         guard let pageColorScheme,
-            let windowStyle = outerScrollView.window?.rootViewController?.view.traitCollection.userInterfaceStyle
-        else { return true }
-        return windowStyle == (pageColorScheme == .dark ? .dark : .light)
+            let windowStyle = outerScrollView.window?.rootViewController?.view.traitCollection.userInterfaceStyle,
+            windowStyle != .unspecified, windowStyle != (pageColorScheme == .dark ? .dark : .light)
+        else { return nil }
+        return windowStyle
     }
     func install(in container: UIView, wrapping slideView: UIView, innerScrollView: UIScrollView) {
         self.containerView = container
@@ -872,7 +886,9 @@ import UIKit
             guard let self else { return false }
             return self.configuration.maxTravel > 0.5
         }
-        outerScrollView.onDidMoveToWindowOrLayout = { [weak self] in self?.refreshBottomEdgeEffectBinding(force: false)
+        outerScrollView.onDidMoveToWindowOrLayout = { [weak self] in
+            self?.refreshBottomEdgeEffectBinding(force: false)
+            self?.refreshTopEdgeEffectBinding(force: false)
         }
         container.addSubview(outerScrollView)
         sheetView.backgroundColor = .clear
@@ -905,17 +921,12 @@ import UIKit
     func refreshBottomEdgeEffectBinding(force: Bool = false) {
         let shouldEnable = bottomEdgeBlurEnabled
         guard outerScrollView.window != nil else {
-            if !shouldEnable {
-                bottomEdgeBinding.detach()
-                cachedToolbar = nil
-                lastBottomEdgeEnabled = false
-                lastBottomEdgeActiveTab = isActiveTab
-            } else {
-                // Off screen, e.g. under another pushed page: give the shared toolbar its own appearance back. The
-                // reset state makes the next refresh after the page returns hold it again (#79).
-                bottomEdgeBinding.releaseContainerAppearance()
-                lastBottomEdgeEnabled = false
-            }
+            // A pushed page can reuse this toolbar. Drop the interaction as well as the appearance override,
+            // and resolve the current navigation controller again when we return.
+            bottomEdgeBinding.detach()
+            cachedToolbar = nil
+            lastBottomEdgeEnabled = false
+            lastBottomEdgeActiveTab = isActiveTab
             return
         }
         let needsActiveRebind = shouldEnable && isActiveTab && !bottomEdgeBinding.isBoundToVisibleContainer
@@ -1034,9 +1045,14 @@ import UIKit
     }
     func refreshTopEdgeEffectBinding(force: Bool = false) {
         let ratio = configuration.collapsedHeaderRatio(forOuterOffset: currentOuterOffset)
-        let shouldEnable =
-            configuration.isCompactStacked && configuration.isPausedCoverMode
-            && (lastTopEdgeEnabled ? ratio >= 0.85 : ratio >= 0.98) && windowAppearanceMatchesPage
+        let wantsEffect =
+            !outerScrollView.hasLeftWindow && configuration.isCompactStacked && configuration.isPausedCoverMode
+            && (lastTopEdgeEnabled ? ratio >= 0.85 : ratio >= 0.98)
+        let pendingStyle = wantsEffect ? mismatchedWindowStyle : nil
+        if isActiveTab {
+            (driver?.topEdgeContainerView as? VideoDetailPausedCollapsedBarView)?.setPendingWindowStyle(pendingStyle)
+        }
+        let shouldEnable = wantsEffect && pendingStyle == nil
         if outerScrollView.backgroundColor != .clear { outerScrollView.backgroundColor = .clear }
         let preferredContainer: UIView?
         if shouldEnable, isActiveTab {
@@ -1475,6 +1491,8 @@ struct VideoDetailShellRepresentable: UIViewControllerRepresentable {
         let inlineOverlayBottomToolbarHidden = $hidesBottomToolbarForInlineOverlay
         let adaptiveStatusBarStyle = $usesAdaptiveStatusBarStyle
         let pausedCollapsedToolbarVisible = $isPausedCollapsedToolbarVisible
+        let favoriteFolders = $isShowingFavoriteFolders
+        let coinPicker = $isShowingCoinPicker
         func syncAsync(_ binding: Binding<Bool>, _ value: Bool) {
             DispatchQueue.main.async { if binding.wrappedValue != value { binding.wrappedValue = value } }
         }
@@ -1483,8 +1501,8 @@ struct VideoDetailShellRepresentable: UIViewControllerRepresentable {
             openVideoOwnerRoute: openVideoOwnerRoute, selectedContentTab: $selectedContentTab, sheetRoute: $sheetRoute,
             splitColumnOverlay: splitColumnOverlay, submitReply: submitReply,
             onShowNetworkDiagnostics: { isShowingNetworkDiagnostics = true },
-            onShowFavoriteFolders: { isShowingFavoriteFolders = true },
-            onShowCoinPicker: { isShowingCoinPicker = true }, onOpenCommentComposer: onOpenCommentComposer,
+            onShowFavoriteFolders: { favoriteFolders.wrappedValue = true },
+            onShowCoinPicker: { coinPicker.wrappedValue = true }, onOpenCommentComposer: onOpenCommentComposer,
             onOpenDanmakuComposer: onOpenDanmakuComposer, onShowDanmakuSettings: { isShowingDanmakuSettings = true },
             onPresentPlayerMoreControls: { playerViewModel, onDismiss in
                 guard sheetRoute == nil else {
