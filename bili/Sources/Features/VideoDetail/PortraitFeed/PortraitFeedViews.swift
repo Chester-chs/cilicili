@@ -7,7 +7,7 @@ nonisolated enum PortraitFeedChromePolicy {
     static let landscapeAspectRatioThreshold: CGFloat = 1.05
     static let rotateSymbolName = "rectangle.portrait.rotate"
     /// The interaction column's center sits at 60% of the screen height, below the middle as in the official
-    /// client; the lock button stays above it with a clear gap.
+    /// client.
     static let columnCenterFraction: CGFloat = 0.6
     static let interactionButtonSide: CGFloat = 48
     static let interactionIconSize: CGFloat = 21
@@ -17,7 +17,6 @@ nonisolated enum PortraitFeedChromePolicy {
     static func columnCenterOffset(containerHeight: CGFloat) -> CGFloat {
         containerHeight * (columnCenterFraction - 0.5)
     }
-    static let lockLift: CGFloat = 124
     /// Official client: a landscape picture's center sits at about 41% of the screen height, not the middle.
     static let landscapePictureCenterFraction: CGFloat = 0.41
     /// How far a picture of `aspectRatio` moves up from the middle of the portrait player. Square and tall

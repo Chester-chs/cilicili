@@ -2515,16 +2515,17 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
                             .environment(\.playerPortraitFeedEntry, portraitFeedEntry)
                             .environment(\.playerControlsTopAccessory, portraitFeedUploaderAccessory)
                             .zIndex(3)
+                        // The portrait player has no screen lock (per review); landscape fullscreen keeps it.
                         PlayerFullscreenScreenLockOverlay(
-                            isFullscreenActive: isFullscreenOverlayActive && !isAudioOnlyPlayback,
+                            isFullscreenActive: isFullscreenOverlayActive && !isAudioOnlyPlayback
+                                && !isPortraitFeedChromeActive,
                             isLocked: isScreenLocked,
                             isUnlockButtonVisible: screenLockModel.isUnlockButtonVisible,
                             showsPlaybackControls: renderState.showsActivePlaybackControls,
                             playbackControlsOpacity: playbackControlsVisibility.opacity,
                             playbackControlsAllowsHitTesting: playbackControlsVisibility.acceptsHitTesting,
                             onToggleLock: toggleFullscreenScreenLock
-                        ).environment(\.playerNativeControlMetrics, dynamicMetrics)
-                            .offset(y: isPortraitFeedChromeActive ? -PortraitFeedChromePolicy.lockLift : 0).zIndex(4.5)
+                        ).environment(\.playerNativeControlMetrics, dynamicMetrics).zIndex(4.5)
                         if isPortraitFeedChromeActive, !isScreenLocked {
                             portraitFeedInteractionColumn
                                 .opacity(renderState.showsActivePlaybackControls ? playbackControlsVisibility.opacity : 0)
@@ -2608,6 +2609,9 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
             pendingPortraitCastTask?.cancel()
             pendingPortraitCastTask = nil
             resetFullscreenScreenLockIfNeeded(force: true)
+        }.onChange(of: isPortraitFeedChromeActive) { _, isActive in
+            // A lock set in landscape fullscreen must not carry into the portrait player, which has no unlock.
+            if isActive { resetFullscreenScreenLockIfNeeded(force: true) }
         }.onReceive(viewModel.$isFullscreenScreenLocked.removeDuplicates()) { locked in
             if isScreenLocked != locked { isScreenLocked = locked }
             if !locked { screenLockModel.reset() }

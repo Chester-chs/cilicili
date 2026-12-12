@@ -366,15 +366,13 @@ final class PortraitPlaybackModeTests: XCTestCase {
             PortraitFeedChromePolicy.danmakuBand(
                 containerSize: CGSize(width: 375, height: 667), aspectRatio: 1.06, topSafeInset: 20))
     }
-    func testInteractionColumnSitsBelowTheMiddleAndClearOfTheLockAndBottomControls() {
+    func testInteractionColumnSitsBelowTheMiddleAndClearOfTheBottomControls() {
         for size in iPhonePortraitSizes {
             let side = PortraitFeedChromePolicy.interactionButtonSide
             // Like, comments, coin and favorite.
             let height = side * 4 + PortraitFeedChromePolicy.interactionSpacing * 3
             let center = size.height / 2 + PortraitFeedChromePolicy.columnCenterOffset(containerHeight: size.height)
-            let lockBottom = size.height / 2 - PortraitFeedChromePolicy.lockLift + 20
             XCTAssertGreaterThan(center, size.height / 2, "\(size)")
-            XCTAssertGreaterThan(center - height / 2 - lockBottom, 40, "gap to the lock on \(size)")
             // Above the bottom controls: progress bar and buttons, about 116 pt, plus the home indicator.
             let bottomControls: CGFloat = size.height >= 812 ? 150 : 116
             XCTAssertLessThan(center + height / 2, size.height - bottomControls, "\(size)")
