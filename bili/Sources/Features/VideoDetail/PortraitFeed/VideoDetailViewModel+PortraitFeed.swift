@@ -54,23 +54,4 @@ extension VideoDetailViewModel {
         scheduleRelatedLoadIfNeeded()
         beginInitialCommentsLoadIfNeeded(waitForPlaybackStart: false)
     }
-    /// Double tap in the portrait player only ever likes; it never removes an existing like.
-    func likeFromPortraitFeedGesture() {
-        guard !isPlaybackInvalidatedForNavigation, !isMutatingLike, !isMutatingInteraction else { return }
-        guard sessionStore.isLoggedIn else {
-            transientFeedbackToast = VideoDetailTransientToast(message: "登录后才能点赞")
-            return
-        }
-        guard !interactionState.isLiked else { return }
-        let bvid = detail.bvid
-        Task { @MainActor [weak self] in
-            // `toggleLike` flips the current state, so re-check right before it runs: a late tap must not unlike.
-            guard let self, self.detail.bvid == bvid, !self.interactionState.isLiked else { return }
-            let succeeded = await self.toggleLike()
-            guard !succeeded, self.detail.bvid == bvid, let message = self.interactionMessage, !message.isEmpty else {
-                return
-            }
-            self.transientFeedbackToast = VideoDetailTransientToast(message: message)
-        }
-    }
 }

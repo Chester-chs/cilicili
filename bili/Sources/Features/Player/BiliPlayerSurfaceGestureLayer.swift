@@ -174,7 +174,6 @@ nonisolated enum PlayerSurfaceVerticalAdjustmentPolicy {
 /// Gestures of the home portrait player (Issue #78). Present only while that player is shown; every other
 /// player keeps the regular tap, double tap and vertical swipe behavior.
 struct PlayerSurfacePortraitFeedGestures {
-    let onLike: () -> Void
     /// Returns false when paging is not possible right now (locked, switching, no feed).
     let onPagingBegan: () -> Bool
     let onPagingChanged: (_ translationY: CGFloat) -> Void
@@ -182,22 +181,10 @@ struct PlayerSurfacePortraitFeedGestures {
     let onAccessibilityPage: (PortraitFeedDirection) -> Void
 }
 
-nonisolated enum PlayerSurfacePortraitFeedVerticalAction: Equatable {
-    case brightness, volume, paging
-}
-
+/// In the portrait player every vertical swipe pages between videos; there is no brightness or volume swipe.
 nonisolated enum PlayerSurfacePortraitFeedZonePolicy {
-    /// Each side band keeps brightness (left) and volume (right); the middle pages between videos.
-    static let sideZoneFraction: CGFloat = 0.25
     /// Touches starting this close to the left edge are left to the navigation back gesture.
     static let systemBackEdgeWidth: CGFloat = 24
-    static func verticalAction(startLocationX: CGFloat, width: CGFloat) -> PlayerSurfacePortraitFeedVerticalAction? {
-        guard width > 0, startLocationX >= 0, startLocationX <= width else { return nil }
-        let side = width * sideZoneFraction
-        if startLocationX < side { return .brightness }
-        if startLocationX > width - side { return .volume }
-        return .paging
-    }
     static func reservesSystemBackEdge(touchX: CGFloat) -> Bool { touchX <= systemBackEdgeWidth }
 }
 
@@ -312,7 +299,6 @@ struct BiliPlayerSurfaceGestureLayerHost<Content: View>: View {
     var onRequestFullscreen: (() -> Void)? = nil
     var onExitFullscreen: (() -> Void)? = nil
     var portraitFeedGestures: PlayerSurfacePortraitFeedGestures? = nil
-    @State private var likeBursts: [PlayerSurfaceLikeBurst] = []
     @StateObject private var systemControlsController = PlayerSystemControlsController()
     @State private var verticalAdjustmentTarget: PlayerSurfaceVerticalAdjustmentTarget?
     @State private var verticalAdjustmentValue: Float?
@@ -331,12 +317,7 @@ struct BiliPlayerSurfaceGestureLayerHost<Content: View>: View {
             BiliPlayerUIKitSurfaceGestureOverlay(
                 clock: viewModel.playbackClock, durationHint: viewModel.displayDuration, canSeek: viewModel.canSeek,
                 allowsDoubleTapPlaybackToggle: allowsDoubleTapPlaybackToggle, onSingleTap: {
-                    guard !viewModel.isTerminated else { return }
-                    if portraitFeedGestures != nil {
-                        togglePlaybackFromPortraitFeedTap()
-                    } else {
-                        visibilityActions.toggle()
-                    }
+                    if !viewModel.isTerminated { visibilityActions.toggle() }
                 }, onDoubleTap: {
                     guard !viewModel.isTerminated else { return }
                     viewModel.togglePlayback()
@@ -398,17 +379,8 @@ struct BiliPlayerSurfaceGestureLayerHost<Content: View>: View {
                     isVerticalAdjusting = false
                     verticalAdjustmentTarget = nil
                     verticalAdjustmentValue = nil
-                }, portraitFeedDoubleTap: portraitFeedGestures.map { gestures in
-                    { (location: CGPoint) in
-                        guard !viewModel.isTerminated else { return }
-                        gestures.onLike()
-                        addLikeBurst(at: location)
-                    }
                 }, portraitFeedPaging: portraitFeedGestures
             ).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityHidden(true)
-            ForEach(likeBursts) { burst in
-                PlayerSurfaceLikeBurstView(burst: burst).allowsHitTesting(false).accessibilityHidden(true)
-            }
             if isVerticalAdjusting, let verticalAdjustmentTarget, let verticalAdjustmentValue {
                 PlayerSurfaceVerticalAdjustmentIndicator(
                     target: verticalAdjustmentTarget, value: verticalAdjustmentValue).allowsHitTesting(false)
@@ -441,28 +413,8 @@ struct BiliPlayerSurfaceGestureLayerHost<Content: View>: View {
                 if let portraitFeedGestures, !isScreenLocked {
                     Button("下一个视频") { portraitFeedGestures.onAccessibilityPage(.next) }
                     Button("上一个视频") { portraitFeedGestures.onAccessibilityPage(.previous) }
-                    Button(viewModel.isPlaying ? "暂停" : "播放") { togglePlaybackFromPortraitFeedTap() }
-                    Button("点赞") { portraitFeedGestures.onLike() }
                 }
             }.id(ObjectIdentifier(viewModel))
-    }
-    /// Portrait player tap: pause shows the controls and keeps them; resuming lets them hide as usual.
-    private func togglePlaybackFromPortraitFeedTap() {
-        guard !viewModel.isTerminated else { return }
-        if viewModel.togglePlayback() {
-            visibilityActions.scheduleAutoHide()
-        } else {
-            visibilityActions.show(scheduleAutoHide: false)
-        }
-    }
-    private func addLikeBurst(at location: CGPoint) {
-        let burst = PlayerSurfaceLikeBurst(location: location, rotationDegrees: Double.random(in: -16...16))
-        likeBursts.append(burst)
-        if likeBursts.count > 4 { likeBursts.removeFirst(likeBursts.count - 4) }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 950_000_000)
-            likeBursts.removeAll { $0.id == burst.id }
-        }
     }
     private func handleOutputVolumeChange(previousValue: Float, currentValue: Float) {
         if isVerticalAdjusting { return }
@@ -516,9 +468,7 @@ struct BiliPlayerUIKitSurfaceGestureOverlay: UIViewRepresentable {
     let systemValueProvider: (PlayerSurfaceVerticalAdjustmentTarget) -> Float?
     let onVerticalAdjustmentBegan, onVerticalAdjustmentChanged: (PlayerSurfaceVerticalAdjustmentTarget, Float) -> Void
     let onVerticalAdjustmentEnded: () -> Void
-    /// Portrait player only: double tap likes at the tap location instead of toggling playback.
-    var portraitFeedDoubleTap: ((CGPoint) -> Void)? = nil
-    /// Portrait player only: the middle vertical band pages between videos.
+    /// Portrait player only: vertical swipes page between videos.
     var portraitFeedPaging: PlayerSurfacePortraitFeedGestures? = nil
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
     func makeUIView(context: Context) -> UIView {
@@ -654,10 +604,6 @@ struct BiliPlayerUIKitSurfaceGestureOverlay: UIViewRepresentable {
             guard gesture.state == .ended, let view = gesture.view, !isSpeedBoostActive, !isPinchInteractionActive
             else { return }
             let location = gesture.location(in: view)
-            if let portraitFeedDoubleTap = parent.portraitFeedDoubleTap {
-                portraitFeedDoubleTap(location)
-                return
-            }
             if PlayerDoubleTapGesturePolicy.shouldTogglePlayback(locationX: location.x, width: view.bounds.width) {
                 parent.onDoubleTap()
             } else { parent.onSingleTap() }
@@ -788,7 +734,7 @@ struct BiliPlayerUIKitSurfaceGestureOverlay: UIViewRepresentable {
                     return
                 }
                 if let portraitFeedPaging = parent.portraitFeedPaging {
-                    beginPortraitFeedVerticalPan(portraitFeedPaging, width: size.width)
+                    panMode = portraitFeedPaging.onPagingBegan() ? .paging : .ignored
                     return
                 }
                 guard let action = PlayerSurfaceVerticalAdjustmentPolicy.zoneAction(
@@ -843,30 +789,6 @@ struct BiliPlayerUIKitSurfaceGestureOverlay: UIViewRepresentable {
             case .paging: parent.portraitFeedPaging?.onPagingChanged(translation.y)
             case .undecided, .ignored: break
             }
-        }
-        /// Portrait player: the start position decides the swipe. Sides adjust brightness or volume as before,
-        /// the middle pages between videos.
-        private func beginPortraitFeedVerticalPan(_ paging: PlayerSurfacePortraitFeedGestures, width: CGFloat) {
-            guard let action = PlayerSurfacePortraitFeedZonePolicy.verticalAction(
-                startLocationX: panStartLocation.x, width: width)
-            else {
-                panMode = .ignored
-                return
-            }
-            let target: PlayerSurfaceVerticalAdjustmentTarget
-            switch action {
-            case .paging:
-                panMode = paging.onPagingBegan() ? .paging : .ignored
-                return
-            case .brightness: target = .brightness
-            case .volume: target = .volume
-            }
-            guard let initialValue = parent.systemValueProvider(target) else {
-                panMode = .ignored
-                return
-            }
-            panMode = .adjusting(target: target, initialValue: initialValue, didApplyValue: false)
-            parent.onVerticalAdjustmentBegan(target, initialValue)
         }
         private func finishPan(
             commitsSeek: Bool,
@@ -1042,51 +964,6 @@ struct BiliPlayerUIKitSurfaceGestureOverlay: UIViewRepresentable {
             }
             return false
         }
-    }
-}
-
-struct PlayerSurfaceLikeBurst: Identifiable, Equatable {
-    let id = UUID()
-    let location: CGPoint
-    let rotationDegrees: Double
-}
-
-/// Feedback for the portrait player's double-tap like, drawn where the finger landed.
-struct PlayerSurfaceLikeBurstView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.appThemeTintColor) private var appTintColor
-    let burst: PlayerSurfaceLikeBurst
-    @State private var scale: CGFloat = 0.55
-    @State private var opacity: Double = 0
-    @State private var lift: CGFloat = 0
-    var body: some View {
-        Image(systemName: "hand.thumbsup.fill")
-            .font(.system(size: 62, weight: .bold))
-            .foregroundStyle(appTintColor)
-            .shadow(color: .black.opacity(0.28), radius: 10, x: 0, y: 4)
-            .rotationEffect(.degrees(reduceMotion ? 0 : burst.rotationDegrees))
-            .scaleEffect(scale)
-            .opacity(opacity)
-            .offset(y: lift)
-            .position(burst.location)
-            .onAppear {
-                Haptics.light()
-                if reduceMotion {
-                    scale = 1
-                    withAnimation(.easeOut(duration: 0.15)) { opacity = 1 }
-                    withAnimation(.easeIn(duration: 0.3).delay(0.5)) { opacity = 0 }
-                    return
-                }
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.55)) {
-                    scale = 1.08
-                    opacity = 1
-                }
-                withAnimation(.easeIn(duration: 0.32).delay(0.45)) {
-                    scale = 1.32
-                    opacity = 0
-                    lift = -36
-                }
-            }
     }
 }
 

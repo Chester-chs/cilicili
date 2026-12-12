@@ -193,13 +193,7 @@ final class PortraitPlaybackModeTests: XCTestCase {
 
     // MARK: - Gesture zones
 
-    func testVerticalZonesKeepBrightnessAndVolumeOnTheSides() {
-        let width: CGFloat = 400
-        XCTAssertEqual(
-            PlayerSurfacePortraitFeedZonePolicy.verticalAction(startLocationX: 20, width: width), .brightness)
-        XCTAssertEqual(PlayerSurfacePortraitFeedZonePolicy.verticalAction(startLocationX: 200, width: width), .paging)
-        XCTAssertEqual(PlayerSurfacePortraitFeedZonePolicy.verticalAction(startLocationX: 390, width: width), .volume)
-        XCTAssertNil(PlayerSurfacePortraitFeedZonePolicy.verticalAction(startLocationX: -1, width: width))
+    func testLeftEdgeStaysWithTheBackGesture() {
         XCTAssertTrue(PlayerSurfacePortraitFeedZonePolicy.reservesSystemBackEdge(touchX: 10))
         XCTAssertFalse(PlayerSurfacePortraitFeedZonePolicy.reservesSystemBackEdge(touchX: 60))
     }

@@ -2342,9 +2342,7 @@ private struct SurfaceOnlyPlayerOverlayRoot: View {
     }
     private var portraitFeedGestures: PlayerSurfacePortraitFeedGestures? {
         guard isPortraitFeedChromeActive, let session = detailViewModel.portraitFeed else { return nil }
-        let detailViewModel = detailViewModel
         return PlayerSurfacePortraitFeedGestures(
-            onLike: { detailViewModel.likeFromPortraitFeedGesture() },
             onPagingBegan: { session.beginPagingGesture() },
             onPagingChanged: { session.updatePagingGesture(translationY: $0) },
             onPagingEnded: { session.endPagingGesture(translationY: $0, velocityY: $1, cancelled: $2) },
