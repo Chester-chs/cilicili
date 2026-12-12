@@ -51,10 +51,24 @@ struct VideoDetailEdgeDiagOptions: Equatable {
     var bottomEnabled = true
     var hostAppearance = VideoDetailEdgeDiagHostAppearance.pageScheme
     var hidesInactiveTabEffects = false
+    /// F1: drop the Build 816 appearance overrides (scroll host, sheet, page hosting controller, collapsed bar).
+    var revertsPageAppearanceOverrides = false
+    /// F2: let the bottom toolbar (the bottom edge-effect container) follow the page appearance.
+    var toolbarFollowsPageAppearance = false
+    /// F3: stop RootTabView from forcing the whole window dark for status-bar contrast in light mode.
+    var disablesWindowDarkOverride = false
 
     var summary: String {
-        "顶部=\(topEnabled ? topStyle.title : "关") 底部=\(bottomEnabled ? "soft" : "关") "
-            + "宿主外观=\(hostAppearance.title) 后台Tab隐藏=\(hidesInactiveTabEffects ? "开" : "关")"
+        let parts: [String] = [
+            "顶部=\(topEnabled ? topStyle.title : "关")",
+            "底部=\(bottomEnabled ? "soft" : "关")",
+            "宿主外观=\(hostAppearance.title)",
+            "后台Tab隐藏=\(hidesInactiveTabEffects ? "开" : "关")",
+            "F1撤回强制外观=\(revertsPageAppearanceOverrides ? "开" : "关")",
+            "F2工具栏跟随页面=\(toolbarFollowsPageAppearance ? "开" : "关")",
+            "F3窗口不强制深色=\(disablesWindowDarkOverride ? "开" : "关")",
+        ]
+        return parts.joined(separator: " ")
     }
 }
 
@@ -66,6 +80,9 @@ enum VideoDetailEdgeDiagPreset: String, CaseIterable {
     case e1 = "E1"
     case e2 = "E2"
     case e3 = "E3"
+    case f1 = "F1"
+    case f2 = "F2"
+    case f3 = "F3"
 
     var title: String {
         switch self {
@@ -76,6 +93,9 @@ enum VideoDetailEdgeDiagPreset: String, CaseIterable {
         case .e1: return "E1 宿主外观跟随工具栏"
         case .e2: return "E2 后台Tab隐藏边缘效果"
         case .e3: return "E3 顶部改soft"
+        case .f1: return "F1 撤回页面强制外观"
+        case .f2: return "F2 工具栏跟随页面外观"
+        case .f3: return "F3 窗口不强制深色"
         }
     }
 
@@ -88,6 +108,9 @@ enum VideoDetailEdgeDiagPreset: String, CaseIterable {
         case .e1: return "E1 外观"
         case .e2: return "E2 后台"
         case .e3: return "E3 soft"
+        case .f1: return "F1 撤回"
+        case .f2: return "F2 工具栏"
+        case .f3: return "F3 窗口"
         }
     }
 
@@ -109,6 +132,12 @@ enum VideoDetailEdgeDiagPreset: String, CaseIterable {
             options.hidesInactiveTabEffects = true
         case .e3:
             options.topStyle = .soft
+        case .f1:
+            options.revertsPageAppearanceOverrides = true
+        case .f2:
+            options.toolbarFollowsPageAppearance = true
+        case .f3:
+            options.disablesWindowDarkOverride = true
         }
         return options
     }
@@ -137,8 +166,11 @@ struct VideoDetailEdgeDiagChromeSnapshot {
     var bottomHidden: Bool
     var bottomContainer: String
     var hostStyle: String
+    var contentStyle: String
     var toolbarStyle: String
+    var toolbarOverride: String
     var windowStyle: String
+    var windowOverride: String
     var collapsedBarState: String
     var layerAnimationCount: Int
     var isOnScreen: Bool
@@ -157,7 +189,9 @@ struct VideoDetailEdgeDiagChromeSnapshot {
             "顶=\(topStyle)·\(topHidden ? "隐" : "显")·\(topContainer)",
             "底=\(bottomStyle)·\(bottomHidden ? "隐" : "显")·\(bottomContainer)",
             "宿主=\(hostStyle)",
-            "工具栏=\(toolbarStyle)",
+            "内容=\(contentStyle)",
+            "工具栏=\(toolbarStyle)(覆盖\(toolbarOverride))",
+            "窗口=\(windowStyle)(覆盖\(windowOverride))",
             "收起栏=\(collapsedBarState)",
             "动画=\(layerAnimationCount)",
         ]
@@ -168,13 +202,19 @@ struct VideoDetailEdgeDiagChromeSnapshot {
 @MainActor final class VideoDetailEdgeEffectDiagnostics {
     static let shared = VideoDetailEdgeEffectDiagnostics()
     static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    static let optionsDidChangeNotification = Notification.Name("VideoDetailEdgeDiagOptionsDidChange")
 
+    /// Last value the video page reported through `VideoDetailStatusBarContrastPreferenceKey` (read by RootTabView for F3).
+    var lastStatusBarContrastRequest = false
     private(set) var options = VideoDetailEdgeDiagOptions()
     private(set) var showsHUD = true
     private(set) var samplesFrameTiming = true
     private(set) var lastScanSummary = "未扫描"
 
     private let chromes = NSHashTable<VideoDetailNestedSheetChrome>.weakObjects()
+    private let containers = NSHashTable<VideoDetailSwiftUIContainerViewController>.weakObjects()
+    private weak var toolbarOverrideTarget: UIToolbar?
+    private var toolbarOriginalOverride: UIUserInterfaceStyle = .unspecified
     private let overlay = VideoDetailEdgeDiagOverlay()
     private let frameSampler = VideoDetailEdgeDiagFrameSampler()
     private let startTime = CACurrentMediaTime()
@@ -220,6 +260,11 @@ struct VideoDetailEdgeDiagChromeSnapshot {
         log("注销 [\(chrome.diagnosticsTabTitle)]")
     }
 
+    func register(container: VideoDetailSwiftUIContainerViewController) {
+        guard !containers.contains(container) else { return }
+        containers.add(container)
+    }
+
     // MARK: Options
 
     func setOptions(_ next: VideoDetailEdgeDiagOptions, source: String) {
@@ -227,9 +272,42 @@ struct VideoDetailEdgeDiagChromeSnapshot {
         let previousName = VideoDetailEdgeDiagPreset.name(for: options)
         options = next
         log("切换方案 \(previousName) → \(VideoDetailEdgeDiagPreset.name(for: next))（\(source)）\(next.summary)")
+        for container in containers.allObjects { container.applyDiagnosticsHostingAppearance() }
         for chrome in chromes.allObjects { chrome.applyDiagnosticsOptionsChange() }
+        syncToolbarAppearance(for: chromes.allObjects)
+        NotificationCenter.default.post(name: Self.optionsDidChangeNotification, object: nil)
         overlay.syncControls()
         tick()
+    }
+
+    /// F2: keeps the navigation toolbar (container of the bottom edge effect) on the page appearance while a video
+    /// page is on screen, and restores its original override otherwise.
+    private func syncToolbarAppearance(for live: [VideoDetailNestedSheetChrome]) {
+        let activeChrome = live.first { $0.isDiagnosticsActiveTab && $0.isDiagnosticsOnScreen }
+        guard options.toolbarFollowsPageAppearance, let chrome = activeChrome, let toolbar = chrome.diagnosticsToolbar,
+            let pageStyle = chrome.diagnosticsPageStyle
+        else {
+            restoreToolbarAppearance()
+            return
+        }
+        if toolbarOverrideTarget !== toolbar {
+            restoreToolbarAppearance()
+            toolbarOverrideTarget = toolbar
+            toolbarOriginalOverride = toolbar.overrideUserInterfaceStyle
+        }
+        if toolbar.overrideUserInterfaceStyle != pageStyle {
+            toolbar.overrideUserInterfaceStyle = pageStyle
+            log("工具栏外观 → \(Self.describe(pageStyle))（F2）")
+        }
+    }
+
+    private func restoreToolbarAppearance() {
+        guard let toolbar = toolbarOverrideTarget else { return }
+        if toolbar.overrideUserInterfaceStyle != toolbarOriginalOverride {
+            toolbar.overrideUserInterfaceStyle = toolbarOriginalOverride
+            log("工具栏外观已恢复 → \(Self.describe(toolbarOriginalOverride))")
+        }
+        toolbarOverrideTarget = nil
     }
 
     func apply(preset: VideoDetailEdgeDiagPreset) {
@@ -406,6 +484,7 @@ struct VideoDetailEdgeDiagChromeSnapshot {
         guard !live.isEmpty else {
             overlay.hide(force: true)
             stopFrameSampling(reason: "离开视频页")
+            restoreToolbarAppearance()
             tickTimer?.invalidate()
             tickTimer = nil
             return
@@ -413,6 +492,7 @@ struct VideoDetailEdgeDiagChromeSnapshot {
         if options.hostAppearance == .followToolbar {
             for chrome in live { chrome.reapplyDiagnosticsHostAppearance() }
         }
+        syncToolbarAppearance(for: live)
         if frameSampler.isRunning, CACurrentMediaTime() - lastScrollActivityTime > 0.6 {
             stopFrameSampling(reason: "滚动静止")
         }
@@ -455,10 +535,15 @@ struct VideoDetailEdgeDiagChromeSnapshot {
         let scene: UIWindowScene? = live.first?.diagnosticsWindow?.windowScene
         let systemStyle = scene.map { Self.describe($0.traitCollection.userInterfaceStyle) } ?? "-"
         let reduceTransparency = Self.flag(UIAccessibility.isReduceTransparencyEnabled)
-        var lines = ["#79 诊断版 \(Self.shortBuild) | 方案 \(VideoDetailEdgeDiagPreset.name(for: options))"]
+        var lines = ["#79 诊断版第2轮 \(Self.shortBuild) | 方案 \(VideoDetailEdgeDiagPreset.name(for: options))"]
+        if let active {
+            var appearanceLine = "外观 系统\(systemStyle) 窗口\(active.windowStyle)(覆盖\(active.windowOverride))"
+            appearanceLine += " 工具栏\(active.toolbarStyle)(覆盖\(active.toolbarOverride))"
+            appearanceLine += " 宿主\(active.hostStyle) 内容\(active.contentStyle)"
+            lines.append(appearanceLine)
+        }
         lines.append(
-            "外观 系统\(systemStyle) 窗口\(active?.windowStyle ?? "-") 工具栏\(active?.toolbarStyle ?? "-") | 降低透明度\(reduceTransparency)"
-        )
+            "窗口强制深色 \(lastStatusBarContrastRequest ? "页面请求" : "未请求") | 降低透明度\(reduceTransparency)")
         if let active {
             let ratioText = String(format: "%.2f", Double(active.collapsedRatio))
             var stateLine = "状态 \(active.isPausedCoverMode ? "暂停" : "播放") 比例\(ratioText)"

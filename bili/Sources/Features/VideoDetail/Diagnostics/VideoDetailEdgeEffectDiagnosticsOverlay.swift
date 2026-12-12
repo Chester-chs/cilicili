@@ -85,6 +85,9 @@ import UIKit
     private let bottomSwitch = UISwitch()
     private let hostControl = UISegmentedControl()
     private let inactiveSwitch = UISwitch()
+    private let revertOverridesSwitch = UISwitch()
+    private let toolbarFollowsSwitch = UISwitch()
+    private let windowDarkSwitch = UISwitch()
     private let hudSwitch = UISwitch()
     private let frameSwitch = UISwitch()
     private let copyButton = UIButton(type: .system)
@@ -147,6 +150,9 @@ import UIKit
         bottomSwitch.isOn = options.bottomEnabled
         hostControl.selectedSegmentIndex = options.hostAppearance.rawValue
         inactiveSwitch.isOn = options.hidesInactiveTabEffects
+        revertOverridesSwitch.isOn = options.revertsPageAppearanceOverrides
+        toolbarFollowsSwitch.isOn = options.toolbarFollowsPageAppearance
+        windowDarkSwitch.isOn = options.disablesWindowDarkOverride
         hudSwitch.isOn = diagnostics.showsHUD
         frameSwitch.isOn = diagnostics.samplesFrameTiming
         currentLabel.numberOfLines = 0
@@ -245,15 +251,16 @@ import UIKit
         hint.font = .preferredFont(forTextStyle: .footnote)
         hint.textColor = .secondaryLabel
         hint.text =
-            "选一个方案后点「关闭面板」，在同一个视频上照平时的方式上下滑动，看屏幕顶部和底部还有没有条纹。"
-            + "每个方案请在「播放中」和「暂停后」各试一次。条纹截图拍不到，只需要告诉我们肉眼看到的结果。"
+            "第2轮：请在浅色模式下依次试 A、F1、F2、F3。选一个方案后点「关闭面板」，在同一个视频上照平时的方式上下滑动，"
+            + "看屏幕顶部和底部还有没有条纹，每个方案在「播放中」和「暂停后」各试一次。"
+            + "F3 可能让播放时顶部状态栏文字变暗，请顺便留意状态栏是否还看得清。"
         panelStack.addArrangedSubview(hint)
 
         currentLabel.font = .preferredFont(forTextStyle: .subheadline)
         panelStack.addArrangedSubview(currentLabel)
 
         panelStack.addArrangedSubview(sectionLabel("快速方案"))
-        let presetRows: [[VideoDetailEdgeDiagPreset]] = [[.a, .b, .c, .d], [.e1, .e2, .e3]]
+        let presetRows: [[VideoDetailEdgeDiagPreset]] = [[.a, .f1, .f2, .f3], [.b, .c, .d], [.e1, .e2, .e3]]
         for row in presetRows {
             let stack = UIStackView()
             stack.axis = .horizontal
@@ -277,7 +284,9 @@ import UIKit
         panelStack.addArrangedSubview(legend)
 
         panelStack.addArrangedSubview(sectionLabel("单项开关"))
-        for control in [topSwitch, bottomSwitch, inactiveSwitch] {
+        for control in [
+            topSwitch, bottomSwitch, inactiveSwitch, revertOverridesSwitch, toolbarFollowsSwitch, windowDarkSwitch,
+        ] {
             control.addTarget(self, action: #selector(optionsChanged), for: .valueChanged)
         }
         for style in VideoDetailEdgeDiagTopStyle.allCases {
@@ -293,6 +302,9 @@ import UIKit
         panelStack.addArrangedSubview(switchRow("底部原生边缘效果", bottomSwitch))
         panelStack.addArrangedSubview(segmentRow("边缘效果宿主外观", hostControl))
         panelStack.addArrangedSubview(switchRow("后台Tab隐藏边缘效果", inactiveSwitch))
+        panelStack.addArrangedSubview(switchRow("F1 撤回页面强制外观", revertOverridesSwitch))
+        panelStack.addArrangedSubview(switchRow("F2 工具栏跟随页面外观", toolbarFollowsSwitch))
+        panelStack.addArrangedSubview(switchRow("F3 窗口不强制深色", windowDarkSwitch))
 
         panelStack.addArrangedSubview(sectionLabel("记录"))
         hudSwitch.addTarget(self, action: #selector(recordingChanged), for: .valueChanged)
@@ -389,6 +401,9 @@ import UIKit
         next.hostAppearance =
             VideoDetailEdgeDiagHostAppearance(rawValue: hostControl.selectedSegmentIndex) ?? .pageScheme
         next.hidesInactiveTabEffects = inactiveSwitch.isOn
+        next.revertsPageAppearanceOverrides = revertOverridesSwitch.isOn
+        next.toolbarFollowsPageAppearance = toolbarFollowsSwitch.isOn
+        next.disablesWindowDarkOverride = windowDarkSwitch.isOn
         diagnostics.setOptions(next, source: "单项开关")
         syncControls()
     }

@@ -604,8 +604,11 @@ import UIKit
 
     private func updateResolvedColors() {
         let style = resolvedUserInterfaceStyle()
-        if overrideUserInterfaceStyle != style {
-            overrideUserInterfaceStyle = style
+        // ISSUE79-DIAG: F1 drops the Build 816 override; labels below still resolve against the page style.
+        let overrideStyle: UIUserInterfaceStyle =
+            VideoDetailEdgeEffectDiagnostics.shared.options.revertsPageAppearanceOverrides ? .unspecified : style
+        if overrideUserInterfaceStyle != overrideStyle {
+            overrideUserInterfaceStyle = overrideStyle
         }
         let traits = UITraitCollection(userInterfaceStyle: style)
         let labelColor = UIColor.label.resolvedColor(with: traits)
@@ -834,14 +837,17 @@ import UIKit
             colorScheme.map { $0 == .dark ? .dark : .light } ?? .unspecified
         // ISSUE79-DIAG: E1 lets the scroll view hosting the edge effects follow its toolbar container's appearance,
         // while sheetView keeps the page appearance so the content itself does not change.
-        let hostStyle = diagnosticsHostStyle(pageStyle: style)
+        // F1 drops both Build 816 overrides so the chain inherits its appearance like v2.1 did.
+        let revertsOverrides = VideoDetailEdgeEffectDiagnostics.shared.options.revertsPageAppearanceOverrides
+        let hostStyle: UIUserInterfaceStyle = revertsOverrides ? .unspecified : diagnosticsHostStyle(pageStyle: style)
+        let contentStyle: UIUserInterfaceStyle = revertsOverrides ? .unspecified : style
         if outerScrollView.overrideUserInterfaceStyle != hostStyle {
             outerScrollView.overrideUserInterfaceStyle = hostStyle
             VideoDetailEdgeEffectDiagnostics.shared.log(
                 "宿主外观 [\(diagnosticsTabTitle)] → \(VideoDetailEdgeEffectDiagnostics.describe(hostStyle))")
         }
-        if sheetView.overrideUserInterfaceStyle != style {
-            sheetView.overrideUserInterfaceStyle = style
+        if sheetView.overrideUserInterfaceStyle != contentStyle {
+            sheetView.overrideUserInterfaceStyle = contentStyle
         }
     }
     func install(in container: UIView, wrapping slideView: UIView, innerScrollView: UIScrollView) {
@@ -1345,6 +1351,10 @@ import UIKit
 
 // MARK: - ISSUE79-DIAG (fork-only diagnostics for Rone89/cilicili#79, never merge upstream)
 
+extension VideoDetailPausedCollapsedBarView {
+    func applyDiagnosticsAppearance() { updateResolvedColors() }
+}
+
 extension VideoDetailNestedSheetChrome {
     var diagnosticsTabTitle: String { innerScrollView is UITableView ? "评论" : "简介" }
     var isDiagnosticsActiveTab: Bool { isActiveTab }
@@ -1369,8 +1379,17 @@ extension VideoDetailNestedSheetChrome {
         return toolbarStyle == .unspecified ? pageStyle : toolbarStyle
     }
 
+    var diagnosticsToolbar: UIToolbar? {
+        cachedToolbar ?? VideoDetailBottomEdgeEffectBinding.toolbarTarget(from: outerScrollView)?.toolbar
+    }
+
+    var diagnosticsPageStyle: UIUserInterfaceStyle? {
+        pageColorScheme.map { $0 == .dark ? .dark : .light }
+    }
+
     func applyDiagnosticsOptionsChange() {
         setPageColorScheme(pageColorScheme)
+        (driver?.topEdgeContainerView as? VideoDetailPausedCollapsedBarView)?.applyDiagnosticsAppearance()
         refreshTopEdgeEffectBinding(force: true)
         refreshBottomEdgeEffectBinding(force: true)
     }
@@ -1406,8 +1425,11 @@ extension VideoDetailNestedSheetChrome {
             bottomHidden: outerScrollView.bottomEdgeEffect.isHidden,
             bottomContainer: VideoDetailEdgeEffectDiagnostics.describeContainer(bottomEdgeBinding.boundContainerView),
             hostStyle: describe(outerScrollView.traitCollection.userInterfaceStyle),
+            contentStyle: describe(sheetView.traitCollection.userInterfaceStyle),
             toolbarStyle: toolbar.map { describe($0.traitCollection.userInterfaceStyle) } ?? "无",
+            toolbarOverride: toolbar.map { describe($0.overrideUserInterfaceStyle) } ?? "无",
             windowStyle: outerScrollView.window.map { describe($0.traitCollection.userInterfaceStyle) } ?? "无",
+            windowOverride: outerScrollView.window.map { describe($0.overrideUserInterfaceStyle) } ?? "无",
             collapsedBarState: collapsedBarState,
             layerAnimationCount: animationCount,
             isOnScreen: isDiagnosticsOnScreen,

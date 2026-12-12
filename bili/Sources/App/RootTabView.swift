@@ -160,13 +160,16 @@ struct RootTabView: View {
             ).environment(\.colorScheme, resolvedContentScheme).preferredColorScheme(
                 usesVideoStatusBarContrast ? .dark : rootSettings.appearanceMode.preferredColorScheme
             ).onPreferenceChange(VideoDetailStatusBarContrastPreferenceKey.self) { active in
+                VideoDetailEdgeEffectDiagnostics.shared.lastStatusBarContrastRequest = active  // ISSUE79-DIAG
                 let resolvedAppearance = runtimeSettings.appearanceMode.preferredColorScheme ?? systemColorScheme
                 let effectiveActive =
                     active && resolvedAppearance != .dark && !isDuoInnerFullscreenActive && !isDuoFoldedCoverActive
+                    && !VideoDetailEdgeEffectDiagnostics.shared.options.disablesWindowDarkOverride  // ISSUE79-DIAG F3
                 guard usesVideoStatusBarContrast != effectiveActive else { return }
                 videoContentColorScheme = effectiveActive ? systemColorScheme : nil
                 usesVideoStatusBarContrast = effectiveActive
-            }.onPreferenceChange(PlaybackDetailStatusBarHiddenPreferenceKey.self) { hidden in
+            }.onIssue79DiagnosticsOptionsChange { reevaluateDiagnosticsWindowDarkOverride() }  // ISSUE79-DIAG F3
+            .onPreferenceChange(PlaybackDetailStatusBarHiddenPreferenceKey.self) { hidden in
                 let effectiveHidden = (isDuoInnerFullscreenActive || isDuoFoldedCoverActive) ? false : hidden
                 if hidesPlaybackStatusBar != effectiveHidden { hidesPlaybackStatusBar = effectiveHidden }
             }.onChange(of: systemColorScheme) { _, newScheme in
@@ -718,6 +721,32 @@ private extension View {
             tabViewStyle(.sidebarAdaptable)
         } else {
             tabViewStyle(.tabBarOnly)
+        }
+    }
+}
+
+// MARK: - ISSUE79-DIAG (fork-only diagnostics for Rone89/cilicili#79, never merge upstream)
+
+extension RootTabView {
+    /// F3: re-evaluates the window-level dark override as soon as the diagnostic toggle flips.
+    func reevaluateDiagnosticsWindowDarkOverride() {
+        let diagnostics = VideoDetailEdgeEffectDiagnostics.shared
+        let resolvedAppearance = runtimeSettings.appearanceMode.preferredColorScheme ?? systemColorScheme
+        let effectiveActive =
+            diagnostics.lastStatusBarContrastRequest && resolvedAppearance != .dark && !isDuoInnerFullscreenActive
+            && !isDuoFoldedCoverActive && !diagnostics.options.disablesWindowDarkOverride
+        guard usesVideoStatusBarContrast != effectiveActive else { return }
+        diagnostics.log("窗口强制深色 → \(effectiveActive ? "开" : "关")（F3）")
+        videoContentColorScheme = effectiveActive ? systemColorScheme : nil
+        usesVideoStatusBarContrast = effectiveActive
+    }
+}
+
+fileprivate extension View {
+    /// Keeps the generic `onReceive` out of RootTabView's long modifier chain to spare the type checker.
+    func onIssue79DiagnosticsOptionsChange(_ action: @escaping () -> Void) -> some View {
+        onReceive(NotificationCenter.default.publisher(for: VideoDetailEdgeEffectDiagnostics.optionsDidChangeNotification)) {
+            _ in action()
         }
     }
 }
