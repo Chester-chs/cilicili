@@ -1,6 +1,6 @@
 # 开发接续状态
 
-更新于 2026-12-12（Asia/Shanghai）。本文件记录 `v2.0.3` 以来的活跃开发里程碑、测试结论与发布状态；`v2.0.3` 之前的早期历史记录已完整归档至 [DEVELOPMENT_STATUS_ARCHIVE.md](archive/DEVELOPMENT_STATUS_ARCHIVE.md)，历史专项排障/实验文档归档在 [docs/archive/](archive/)。
+更新于 2026-12-13（Asia/Shanghai）。本文件记录 `v2.0.3` 以来的活跃开发里程碑、测试结论与发布状态；`v2.0.3` 之前的早期历史记录已完整归档至 [DEVELOPMENT_STATUS_ARCHIVE.md](archive/DEVELOPMENT_STATUS_ARCHIVE.md)，历史专项排障/实验文档归档在 [docs/archive/](archive/)。
 
 ## 当前基线与环境
 
@@ -2138,3 +2138,16 @@
 - [上游 CI](https://github.com/Rone89/cilicili/actions/runs/49036972769) 在 Xcode 26 编译失败，日志出现 `toolbarVerticalBehavior` 与 `UIVerticalBarBehavior` 等 SDK 报错。基线也存在对应工具链问题。Fork 的 195 项通过仅适用于原 `.20`。
 - 测试树 `verify/issue-78-portrait-playback` 中有未提交的 `LibraryStore.swift` 和 `VideoDetailPlaybackSettingsMenu.swift` 修改，仅加入默认关闭的 `portraitFeedAutoAdvanceEnabled` 设置和入口，未接入播完逻辑，未构建。详情页新建会话只提供有限的相关视频且 `source: nil`，因此刷到底会提示最后一条。
 - 后续需求为所有入口持续补充视频，默认沿用原播放顺序，可开启「播完自动切到下一条」，长标题点按可查看全文。均待实现和验证。先给用户新测试包，不发布或合并。后续上游贡献请更新已有 PR #80。
+
+### 2026-12-13 · Fork 竖屏持续刷视频、播完自动切到下一条与长标题展开（823078.23）
+
+- 测试分支为 `Chester-chs/cilicili` 的 `verify/issue-78-portrait-playback`，基于已验收的 `.20`（`7a71a0a2`）。功能提交 `305b4aea`（持续加载与播完自动切换，保留 Codex 先行写入的 `LibraryStore` 设置与播放设置入口）、`519ffa9b`（长标题展开）、`be363a24` / `c857da42`（回归测试）、`b130b2d2`（编译修复）、`fda084bf`（代码审查修复）。构建提交 `6b48d2fd`，六处工程版本均为 `2.1.1 (823078.23)`。本轮在用户关机后由云端线程接续完成。
+- **持续推荐**：`PortraitFeedSession` 改为按顺序调用补页来源。普通详情页（搜索、个人空间、相关推荐、竖屏收起后再进入）先取起始视频的完整相关列表（`VideoPreloadCenter.relatedVideos`，复用详情页的缓存与请求、屏蔽 UP 和推荐过滤），失败或用尽后接入竖屏独立推荐流；首页推荐和自动模式入口只读取首页已加载列表，之后直接接独立推荐流，不再翻首页分页。独立推荐流持有自己的 `HomeFeedPageCoordinator`，App 推荐游标按 `RecommendFeedCursorScope.portraitFeed` 单独存放，请求键带作用域，不重置、不抢占首页游标、不领取首页预热页，游客模式不写回首页游客游标。
+- **补页约束**：距末尾少于 3 条时预加载；同一时间只有一个加载，离开竖屏时作废迟到结果；按 BV 号去重并跳过看过的视频和番剧；单次加载最多 3 个请求，连续 2 次无新视频后暂停自动补页，失败后 8 秒内不自动重试；上滑到底立即重试（最短间隔 1 秒），提示「正在加载更多推荐」「正在重试加载推荐」「暂时没有更多推荐，稍后上滑重试」「加载失败，上滑重试」。当前视频始终保留，之前的视频可下滑返回。
+- **播完自动切到下一条**：竖屏播放设置「显示互动数量」下新增开关，默认关闭，键 `cc.bili.videoDetail.portraitFeedAutoAdvanceEnabled.v1`，随设置备份。开启后在 `handleStandardVideoPlaybackEnded()` 的定时关闭检查之后接管自然播完：有下一条则翻页并播放（即使详情自动播放关闭）；下一条未加载时提示「正在加载下一个视频」并等补页，补页到达时仅在仍停在同一条、仍处于播完状态、前台且开关仍开时才翻页。后台、拖动进度到结尾 1.5 秒内、正在拖动时保持在结尾，不切换也不执行原播放顺序；关闭开关、退出竖屏或横屏全屏时沿用原播放顺序；手动滑动、收起、进入个人空间都会取消等待。
+- **长标题**：`PortraitFeedExpandableTitle` 测量两行与完整高度，只有超过两行的标题接收触摸，点按展开或收起（0.28 秒平滑动画，减少动态效果时无动画），最高为屏幕高度的 1/4（120–260 pt）后在区域内滚动。标题区仍保留右侧互动栏避让；在标题上竖向拖动继续交给上下翻页；展开期间暂停控件自动隐藏；换片自动收起。短标题保持原样且不拦截手势。
+- **代码审查修复（`fda084bf`）**：相关列表请求在等待前就被标记为已用，收起竖屏中断请求后再进入会跳过整个相关列表，现改为交付后才标记；会话把非自身发起的取消视为失败，等待自动切换的用户会收到重试提示，不再静默停止。新增 2 项对应测试。
+- [823078.21 构建](https://github.com/Chester-chs/cilicili/actions/runs/49040152310) 的 IPA 成功，228 项测试中 33 项失败（测试替身被会话弱引用释放、一条前提有误的请求合并测试），已由 `c857da42` 修正，未删除断言或放宽时限；`.22` 被 `.23` 取代未跑完。
+- [823078.23 云端验证](https://github.com/Chester-chs/cilicili/actions/runs/49042235674) 使用 Xcode 27.2、iPhone 18 Pro Max / iOS 27.2 模拟器，230 项定向测试全部通过，其中 `PortraitFeedContinuationTests` 24 项，覆盖详情页 6 条相关后继续加载、首页多次分页、全重复/空页/网络失败与重试、单飞与迟到结果作废、快速连滑、自动切换开关与等待补页时退出或手动换片、长标题展开收起与换片重置、阅读时控件保持；`.20` 的换片黑屏回归用例同时通过。Release 未签名 IPA 由 Xcode 27.2 打包成功，Bundle ID `com.rayc.cilicili`、版本 `2.1.1 (823078.23)`、构建提交 `6b48d2fd`，IPA SHA-256 `e5d01492e6feae8b3d215d3f2f5ff5bea385e06ba4bf70a8646b5a9466f31af2`；[产物压缩包](https://github.com/Chester-chs/cilicili/actions/runs/49042235674/artifacts/16646218715) 22,907,819 B，摘要 `a443a18133db17c4a7b5697370108582010dc7df1f4c9e81b8b6bf0d50c11d95`。云端网络不允许访问产物存储，未在云端解压校验 IPA，需下载到 `C:\Users\Chester\Downloads\cilicili-issue78\` 后核对 SHA-256 与完整性。
+- **上游 PR**：同一 [PR #80](https://github.com/Rone89/cilicili/pull/80) 的分支 `codex/portrait-playback-78` 追加上述 6 个源码与测试提交（`0a12e318..9880a4e0`），只含 `bili/` 与 `biliTests/`，不含 Fork 工作流、构建号和文档，未合并、未发版。云端线程无法同时接入同名的上游仓库，PR 描述的中文更新说明需另行补充。
+- **待真机验证**：真实推荐流长时间连续上滑（含详情页入口用尽相关推荐后的衔接）、弱网与恢复后的重试、首页返回后推荐顺序与位置不变；开启自动切换后自然播完、拖到结尾、暂停、锁屏/后台、打开评论、进入个人空间、定时关闭「播完当前」的行为；长标题在小屏与 Pro Max 上的展开高度、滚动、与头像/关注/右侧按钮/进度条的触控，以及标题上的双击和长按（标题区内双击会展开再收起，不触发暂停）；长时间刷视频的内存与发热。
