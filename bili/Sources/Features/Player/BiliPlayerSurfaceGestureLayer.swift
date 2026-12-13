@@ -6,9 +6,62 @@ import MediaPlayer
 import SwiftUI
 import UIKit
 
+/// How far a double tap on the left or right quarter of the landscape player seeks. Chosen in 播放设置.
+nonisolated enum PlayerLandscapeDoubleTapSeekStep: String, CaseIterable, Identifiable, Sendable {
+    case fiveSeconds = "5"
+    case tenSeconds = "10"
+    var id: Self { self }
+    var seconds: TimeInterval { self == .fiveSeconds ? 5 : 10 }
+    var title: String { "\(Int(seconds)) 秒" }
+    func systemImage(forward: Bool) -> String { forward ? "goforward.\(rawValue)" : "gobackward.\(rawValue)" }
+}
+
+nonisolated enum PlayerDoubleTapGestureAction: Equatable {
+    case togglePlayback
+    case seekBackward
+    case seekForward
+}
+
 nonisolated enum PlayerDoubleTapGesturePolicy {
+    /// The outer quarters of a landscape fullscreen surface seek; the middle half still toggles playback.
+    static let edgeSeekZoneFraction: CGFloat = 0.25
     static func shouldTogglePlayback(locationX: CGFloat, width: CGFloat) -> Bool {
         width > 0 && locationX >= 0 && locationX <= width
+    }
+    /// Edge seeking is a landscape fullscreen gesture only: the embedded player and the portrait fullscreen keep the
+    /// whole surface as a play/pause toggle, and a stream that cannot seek (live) never seeks.
+    static func allowsEdgeSeek(isFullscreenActive: Bool, surfaceSize: CGSize, canSeek: Bool) -> Bool {
+        isFullscreenActive && canSeek && surfaceSize.width > 0 && surfaceSize.width > surfaceSize.height
+    }
+    static func action(locationX: CGFloat, width: CGFloat, allowsEdgeSeek: Bool) -> PlayerDoubleTapGestureAction? {
+        guard shouldTogglePlayback(locationX: locationX, width: width) else { return nil }
+        guard allowsEdgeSeek else { return .togglePlayback }
+        if locationX < width * edgeSeekZoneFraction { return .seekBackward }
+        if locationX > width * (1 - edgeSeekZoneFraction) { return .seekForward }
+        return .togglePlayback
+    }
+}
+
+/// The transient "快进 10 秒" / "快退 10 秒" badge after an edge double tap; repeated taps add up while it is visible.
+nonisolated struct PlayerDoubleTapSeekFeedback: Equatable {
+    var isForward: Bool
+    var accumulatedSeconds: TimeInterval
+    var stepSeconds: TimeInterval
+    var title: String { "\(isForward ? "快进" : "快退") \(Int(accumulatedSeconds.rounded())) 秒" }
+    var systemImage: String {
+        let whole = Int(accumulatedSeconds.rounded())
+        let hasSymbol = [5, 10, 15, 30, 45, 60, 75, 90].contains(whole)
+        if hasSymbol { return isForward ? "goforward.\(whole)" : "gobackward.\(whole)" }
+        return isForward ? "goforward" : "gobackward"
+    }
+    static func next(after current: PlayerDoubleTapSeekFeedback?, delta: TimeInterval) -> PlayerDoubleTapSeekFeedback {
+        let isForward = delta > 0
+        let step = abs(delta)
+        if let current, current.isForward == isForward {
+            return PlayerDoubleTapSeekFeedback(
+                isForward: isForward, accumulatedSeconds: current.accumulatedSeconds + step, stepSeconds: step)
+        }
+        return PlayerDoubleTapSeekFeedback(isForward: isForward, accumulatedSeconds: step, stepSeconds: step)
     }
 }
 
@@ -308,7 +361,13 @@ struct BiliPlayerSurfaceGestureLayerHost<Content: View>: View {
     @State private var lastGestureRequestedVolume: Float?
     @State private var threeZoneVerticalGestureOverride: Bool?
     @State private var pinchFullscreenGestureOverride: Bool?
+    @State private var landscapeDoubleTapSeekStepOverride: PlayerLandscapeDoubleTapSeekStep?
+    @State private var doubleTapSeekFeedback: PlayerDoubleTapSeekFeedback?
+    @State private var doubleTapSeekFeedbackDismissTask: Task<Void, Never>?
     private var resolvedDuration: TimeInterval { viewModel.playbackClock.duration ?? viewModel.displayDuration ?? 0 }
+    private var resolvedLandscapeDoubleTapSeekStep: PlayerLandscapeDoubleTapSeekStep {
+        landscapeDoubleTapSeekStepOverride ?? dependencies.libraryStore.playerLandscapeDoubleTapSeekStep
+    }
     var body: some View {
         ZStack {
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -379,8 +438,17 @@ struct BiliPlayerSurfaceGestureLayerHost<Content: View>: View {
                     isVerticalAdjusting = false
                     verticalAdjustmentTarget = nil
                     verticalAdjustmentValue = nil
-                }, portraitFeedPaging: portraitFeedGestures
+                }, portraitFeedPaging: portraitFeedGestures,
+                doubleTapSeekStep: resolvedLandscapeDoubleTapSeekStep.seconds,
+                onDoubleTapSeek: { delta in performDoubleTapSeek(by: delta) }
             ).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityHidden(true)
+            if let doubleTapSeekFeedback {
+                PlayerDoubleTapSeekIndicator(feedback: doubleTapSeekFeedback)
+                    .frame(maxWidth: .infinity, alignment: doubleTapSeekFeedback.isForward ? .trailing : .leading)
+                    .padding(.horizontal, 64).allowsHitTesting(false)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94)))
+                    .id(doubleTapSeekFeedback.isForward)
+            }
             if isVerticalAdjusting, let verticalAdjustmentTarget, let verticalAdjustmentValue {
                 PlayerSurfaceVerticalAdjustmentIndicator(
                     target: verticalAdjustmentTarget, value: verticalAdjustmentValue).allowsHitTesting(false)
@@ -396,10 +464,14 @@ struct BiliPlayerSurfaceGestureLayerHost<Content: View>: View {
             .onReceive(dependencies.libraryStore.$playerPinchFullscreenGestureEnabled.removeDuplicates()) { enabled in
                 if pinchFullscreenGestureOverride != enabled { pinchFullscreenGestureOverride = enabled }
             }
+            .onReceive(dependencies.libraryStore.$playerLandscapeDoubleTapSeekStep.removeDuplicates()) { step in
+                if landscapeDoubleTapSeekStepOverride != step { landscapeDoubleTapSeekStepOverride = step }
+            }
             .onChange(of: systemControlsController.outputVolume) { prev, curr in
                 handleOutputVolumeChange(previousValue: prev, currentValue: curr)
             }.onDisappear {
                 dismissHardwareVolumeIndicator()
+                dismissDoubleTapSeekFeedback()
                 seekPreviewModel.endScrub()
                 speedBoostActions.end(reason: .disappear)
             }.accessibilityElement().accessibilityLabel("播放器画面").accessibilityIdentifier("ui.player.surface")
@@ -414,7 +486,38 @@ struct BiliPlayerSurfaceGestureLayerHost<Content: View>: View {
                     Button("下一个视频") { portraitFeedGestures.onAccessibilityPage(.next) }
                     Button("上一个视频") { portraitFeedGestures.onAccessibilityPage(.previous) }
                 }
+                if isFullscreenActive, !isScreenLocked, viewModel.canSeek, portraitFeedGestures == nil {
+                    let step = resolvedLandscapeDoubleTapSeekStep
+                    Button("快退 \(step.title)") { performDoubleTapSeek(by: -step.seconds) }
+                    Button("快进 \(step.title)") { performDoubleTapSeek(by: step.seconds) }
+                }
             }.id(ObjectIdentifier(viewModel))
+    }
+    private func performDoubleTapSeek(by delta: TimeInterval) {
+        guard !viewModel.isTerminated, viewModel.canSeek, delta != 0 else { return }
+        viewModel.seek(by: delta)
+        let next = PlayerDoubleTapSeekFeedback.next(after: doubleTapSeekFeedback, delta: delta)
+        doubleTapSeekFeedbackDismissTask?.cancel()
+        if reduceMotion {
+            doubleTapSeekFeedback = next
+        } else {
+            withAnimation(.easeOut(duration: 0.14)) { doubleTapSeekFeedback = next }
+        }
+        AccessibilityNotification.Announcement(next.title).post()
+        doubleTapSeekFeedbackDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard !Task.isCancelled else { return }
+            if reduceMotion {
+                doubleTapSeekFeedback = nil
+            } else {
+                withAnimation(.easeIn(duration: 0.18)) { doubleTapSeekFeedback = nil }
+            }
+        }
+    }
+    private func dismissDoubleTapSeekFeedback() {
+        doubleTapSeekFeedbackDismissTask?.cancel()
+        doubleTapSeekFeedbackDismissTask = nil
+        doubleTapSeekFeedback = nil
     }
     private func handleOutputVolumeChange(previousValue: Float, currentValue: Float) {
         if isVerticalAdjusting { return }
@@ -470,6 +573,9 @@ struct BiliPlayerUIKitSurfaceGestureOverlay: UIViewRepresentable {
     let onVerticalAdjustmentEnded: () -> Void
     /// Portrait player only: vertical swipes page between videos.
     var portraitFeedPaging: PlayerSurfacePortraitFeedGestures? = nil
+    /// Landscape fullscreen only: a double tap on the outer quarters seeks by this many seconds.
+    var doubleTapSeekStep: TimeInterval? = nil
+    var onDoubleTapSeek: ((TimeInterval) -> Void)? = nil
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
     func makeUIView(context: Context) -> UIView {
         let view = UIView(frame: .zero)
@@ -604,9 +710,18 @@ struct BiliPlayerUIKitSurfaceGestureOverlay: UIViewRepresentable {
             guard gesture.state == .ended, let view = gesture.view, !isSpeedBoostActive, !isPinchInteractionActive
             else { return }
             let location = gesture.location(in: view)
-            if PlayerDoubleTapGesturePolicy.shouldTogglePlayback(locationX: location.x, width: view.bounds.width) {
-                parent.onDoubleTap()
-            } else { parent.onSingleTap() }
+            let seekStep = parent.doubleTapSeekStep ?? 0
+            let allowsEdgeSeek = PlayerDoubleTapGesturePolicy.allowsEdgeSeek(
+                isFullscreenActive: parent.isFullscreenActive, surfaceSize: view.bounds.size,
+                canSeek: parent.canSeek && seekStep > 0 && parent.onDoubleTapSeek != nil)
+            switch PlayerDoubleTapGesturePolicy.action(
+                locationX: location.x, width: view.bounds.width, allowsEdgeSeek: allowsEdgeSeek)
+            {
+            case .togglePlayback: parent.onDoubleTap()
+            case .seekBackward: parent.onDoubleTapSeek?(-seekStep)
+            case .seekForward: parent.onDoubleTapSeek?(seekStep)
+            case nil: parent.onSingleTap()
+            }
         }
         @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
             switch gesture.state {
@@ -964,6 +1079,20 @@ struct BiliPlayerUIKitSurfaceGestureOverlay: UIViewRepresentable {
             }
             return false
         }
+    }
+}
+
+struct PlayerDoubleTapSeekIndicator: View {
+    let feedback: PlayerDoubleTapSeekFeedback
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: feedback.systemImage).font(.title2.weight(.semibold))
+            Text(feedback.title).font(.caption.weight(.semibold)).monospacedDigit()
+        }.biliLiquidGlassForeground(shadowOpacity: 0.24).padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(minWidth: 96)
+            .biliPlayerLegibleClearGlass(interactive: false, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityElement(children: .ignore).accessibilityLabel(feedback.title)
+            .accessibilityIdentifier("ui.player.doubleTapSeek")
     }
 }
 

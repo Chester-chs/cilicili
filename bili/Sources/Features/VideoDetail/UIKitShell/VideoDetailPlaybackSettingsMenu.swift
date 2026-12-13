@@ -1228,7 +1228,8 @@ private struct SurfaceOnlyDanmakuSettingsPage: View {
 }
 
 private enum SurfaceOnlySettingsSubpage: Hashable, Identifiable {
-    case quality, audio, queue, sleepTimer, danmaku, danmakuStability, diagnosticsAndInfo, recoveryTest
+    case quality, audio, queue, sleepTimer, danmaku, landscapeDoubleTapSeek, danmakuStability, diagnosticsAndInfo
+    case recoveryTest
     var id: Self { self }
     var title: String {
         switch self {
@@ -1237,10 +1238,38 @@ private enum SurfaceOnlySettingsSubpage: Hashable, Identifiable {
         case .queue: "播放列表"
         case .sleepTimer: "定时关闭"
         case .danmaku: "弹幕设置"
+        case .landscapeDoubleTapSeek: PlaybackSettingsLandscapeDoubleTapSeekRow.title
         case .danmakuStability: "弹幕稳定性巡检"
         case .diagnosticsAndInfo: "解码与播放信息"
         case .recoveryTest: "自动恢复测试"
         }
+    }
+}
+
+/// The 横屏双击快进快退 row: the same single-line shape as 清晰度, its explanation kept as the VoiceOver hint.
+private enum PlaybackSettingsLandscapeDoubleTapSeekRow {
+    static let title = "横屏双击快进快退"
+    static let systemImage = "goforward.10"
+    static let accessibilityHint = "横屏全屏时，双击画面左侧四分之一快退、右侧四分之一快进"
+    static let accessibilityIdentifier = "ui.player.landscapeDoubleTapSeek"
+}
+
+private struct SurfaceOnlyLandscapeDoubleTapSeekChoicesPage: View {
+    @ObservedObject var libraryStore: LibraryStore
+    let usesLandscapePanel: Bool
+    let closeSheet: () -> Void
+    var body: some View {
+        PlaybackSettingsAdaptiveMenuPage(
+            navigationTitle: PlaybackSettingsLandscapeDoubleTapSeekRow.title,
+            items: PlayerLandscapeDoubleTapSeekStep.allCases.map { step in
+                PlaybackSettingsChoiceItem(
+                    id: step.rawValue, title: step.title, systemImage: step.systemImage(forward: true),
+                    isSelected: libraryStore.playerLandscapeDoubleTapSeekStep == step
+                ) {
+                    libraryStore.setPlayerLandscapeDoubleTapSeekStep(step)
+                    closeSheet()
+                }
+            }, usesLandscapePanel: usesLandscapePanel)
     }
 }
 
@@ -1268,6 +1297,9 @@ private enum SurfaceOnlySettingsSubpage: Hashable, Identifiable {
         let page = SurfaceOnlyDanmakuSettingsPage(
             detailViewModel: detailViewModel, toggleDanmaku: onToggleDanmaku, usesLandscapePanel: usesLandscapePanel)
         if usesLandscapePanel { page.scrollContentBackground(.hidden) } else { page }
+    case .landscapeDoubleTapSeek:
+        SurfaceOnlyLandscapeDoubleTapSeekChoicesPage(
+            libraryStore: libraryStore, usesLandscapePanel: usesLandscapePanel, closeSheet: closeSheet)
     case .danmakuStability:
         DanmakuStabilityDiagnosticsPage(
             detailViewModel: detailViewModel, playerViewModel: viewModel,
@@ -1362,6 +1394,12 @@ struct SurfaceOnlyMoreControlsSheet: View {
                                 Text(summary).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }.accessibilityLabel("弹幕设置").accessibilityValue(summary)
+                        portraitRow(
+                            .landscapeDoubleTapSeek, title: PlaybackSettingsLandscapeDoubleTapSeekRow.title,
+                            systemImage: PlaybackSettingsLandscapeDoubleTapSeekRow.systemImage,
+                            value: libraryStore.playerLandscapeDoubleTapSeekStep.title
+                        ).accessibilityHint(PlaybackSettingsLandscapeDoubleTapSeekRow.accessibilityHint)
+                            .accessibilityIdentifier(PlaybackSettingsLandscapeDoubleTapSeekRow.accessibilityIdentifier)
                         // Single-line rows in the same type as 清晰度 and 弹幕设置; the explanations stay as VoiceOver hints.
                         if detailViewModel.isPortraitFeedPresentationActive {
                             Toggle(isOn: Binding(
@@ -1602,6 +1640,14 @@ struct SurfaceOnlyLandscapeMoreControlsOverlay: View {
                             accessory: PlaybackSettingsSummaryFormatter.danmakuSummary(store: danmakuSettingsStore),
                             showsChevron: true
                         ) { subpage = .danmaku }
+                        Divider().padding(.leading, 44)
+                        SurfaceOnlyLandscapeMenuRow(
+                            title: PlaybackSettingsLandscapeDoubleTapSeekRow.title,
+                            systemImage: PlaybackSettingsLandscapeDoubleTapSeekRow.systemImage,
+                            accessory: libraryStore.playerLandscapeDoubleTapSeekStep.title, showsChevron: true
+                        ) { subpage = .landscapeDoubleTapSeek }
+                            .accessibilityHint(PlaybackSettingsLandscapeDoubleTapSeekRow.accessibilityHint)
+                            .accessibilityIdentifier(PlaybackSettingsLandscapeDoubleTapSeekRow.accessibilityIdentifier)
                     }
                 }.surfaceOnlyLandscapeGlassGroup()
                 VStack(spacing: 0) {

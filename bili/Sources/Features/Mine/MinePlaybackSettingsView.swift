@@ -126,6 +126,12 @@ struct MinePlaybackSettingsView: View {
                 set: { libraryStore.setPlayerPinchFullscreenGestureEnabled($0) }
             ).accessibilityIdentifier("mine.settings.playback.pinchFullscreenGesture")
             MineSettingsMenuPicker(
+                "横屏双击快进快退", info: "横屏全屏播放时，双击画面左侧四分之一快退、右侧四分之一快进，中间仍为暂停/播放。",
+                get: { libraryStore.playerLandscapeDoubleTapSeekStep },
+                set: { libraryStore.setPlayerLandscapeDoubleTapSeekStep($0) }
+            ) { ForEach(PlayerLandscapeDoubleTapSeekStep.allCases) { step in Text(step.title).tag(step) } }
+            .accessibilityIdentifier("mine.settings.playback.landscapeDoubleTapSeekStep")
+            MineSettingsMenuPicker(
                 "默认倍速", get: { libraryStore.defaultPlaybackRate }, set: { libraryStore.setDefaultPlaybackRate($0) }
             ) { ForEach(BiliPlaybackRate.allCases) { rate in Text(rate.title).tag(rate.rawValue) } }
             MineSettingsMenuPicker(

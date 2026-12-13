@@ -122,6 +122,8 @@ nonisolated enum CommentReplySheetViewMode: String, CaseIterable, Identifiable, 
     @Published private(set) var forceHardwareDecodeEnabled = PlaybackHardwareDecodePolicy.defaultValue
     @Published private(set) var playerThreeZoneVerticalGestureEnabled = false
     @Published private(set) var playerPinchFullscreenGestureEnabled = false
+    @Published private(set) var playerLandscapeDoubleTapSeekStep: PlayerLandscapeDoubleTapSeekStep =
+        defaultPlayerLandscapeDoubleTapSeekStep
     @Published private(set) var playbackCDNPreference: PlaybackCDNPreference = .automatic
     @Published private(set) var playbackCustomCDNHost: String?
     @Published private(set) var playbackCDNProbeRefreshPolicy: PlaybackCDNProbeRefreshPolicy = .interval
@@ -263,6 +265,7 @@ nonisolated enum CommentReplySheetViewMode: String, CaseIterable, Identifiable, 
     private static let forceHardwareDecodeKey = PlaybackHardwareDecodePolicy.storageKey
     private static let playerThreeZoneVerticalGestureKey = "cc.bili.playback.threeZoneVerticalGesture.v1"
     private static let playerPinchFullscreenGestureKey = "cc.bili.player.pinchFullscreenGesture.v1"
+    private static let playerLandscapeDoubleTapSeekStepKey = "cc.bili.player.landscapeDoubleTapSeekStep.v1"
     private static let playbackCDNPreferenceKey = "cc.bili.playback.cdnPreference.v1"
     private static let playbackCustomCDNHostKey = PlaybackCDNPreference.customHostStorageKey
     private static let playbackCDNProbeRefreshPolicyKey = "cc.bili.playback.cdnProbeRefreshPolicy.v1"
@@ -449,6 +452,7 @@ nonisolated enum CommentReplySheetViewMode: String, CaseIterable, Identifiable, 
     nonisolated static let defaultHomeFeedLayout: HomeFeedLayout = .doubleColumn
     nonisolated static let defaultHomeVideoPlaybackMode: HomeVideoPlaybackMode = .classic
     nonisolated static let defaultPortraitFeedControlsPinned = true
+    nonisolated static let defaultPlayerLandscapeDoubleTapSeekStep = PlayerLandscapeDoubleTapSeekStep.tenSeconds
     nonisolated static let defaultShowsPortraitInteractionCounts = false
     nonisolated static let defaultSponsorBlockEnabled = true
     nonisolated static let defaultVideoDetailLandscapeRotationAutoFullscreenEnabled = true
@@ -632,6 +636,8 @@ nonisolated enum CommentReplySheetViewMode: String, CaseIterable, Identifiable, 
         forceHardwareDecodeEnabled = PlaybackHardwareDecodePolicy.stored(in: userDefaults)
         playerThreeZoneVerticalGestureEnabled = userDefaults.bool(forKey: Self.playerThreeZoneVerticalGestureKey)
         playerPinchFullscreenGestureEnabled = userDefaults.bool(forKey: Self.playerPinchFullscreenGestureKey)
+        playerLandscapeDoubleTapSeekStep = readRaw(
+            Self.playerLandscapeDoubleTapSeekStepKey, default: Self.defaultPlayerLandscapeDoubleTapSeekStep)
         playbackCDNPreference = readRaw(Self.playbackCDNPreferenceKey, default: .automatic)
         playbackCustomCDNHost = PlaybackCDNPreference.normalizedCustomHost(
             userDefaults.string(forKey: Self.playbackCustomCDNHostKey))
@@ -899,6 +905,9 @@ nonisolated enum CommentReplySheetViewMode: String, CaseIterable, Identifiable, 
     }
     func setPlayerPinchFullscreenGestureEnabled(_ isEnabled: Bool) {
         store(\.playerPinchFullscreenGestureEnabled, isEnabled, key: Self.playerPinchFullscreenGestureKey)
+    }
+    func setPlayerLandscapeDoubleTapSeekStep(_ step: PlayerLandscapeDoubleTapSeekStep) {
+        storeRaw(\.playerLandscapeDoubleTapSeekStep, step, key: Self.playerLandscapeDoubleTapSeekStepKey)
     }
     func setHomeRecommendFeedSourcePreference(_ preference: HomeRecommendFeedSourcePreference) {
         storeRaw(\.homeRecommendFeedSourcePreference, preference, key: Self.homeRecommendFeedSourcePreferenceKey)
