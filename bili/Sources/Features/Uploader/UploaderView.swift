@@ -238,7 +238,8 @@ struct UploaderSpaceContentView: View {
                 if backgroundURL != nil { Color.clear.frame(height: visibleBannerHeight).accessibilityHidden(true) }
                 LazyVStack(alignment: .leading, spacing: 18) {
                     UploaderSpaceHeaderView(
-                        owner: owner, viewModel: viewModel, horizontalInset: effectiveHorizontalInset
+                        owner: owner, viewModel: viewModel, horizontalInset: effectiveHorizontalInset,
+                        allowsRelationLists: !isPresentedInSheet
                     ).padding(.top, backgroundURL == nil ? 12 : 14).adaptiveReadableWidth(
                         maxWidth: AdaptiveLayoutPolicy.multiColumnFeedMaxWidth)
                     if usesDuoVerticalBar && !isPresentedInSheet {
@@ -538,6 +539,8 @@ struct UploaderSpaceHeaderView: View {
     let owner: VideoOwner
     @ObservedObject var viewModel: UploaderViewModel
     var horizontalInset: CGFloat = 20
+    /// The own space opens the 关注 / 粉丝 lists from the stat row; a sheet has no destination for them.
+    var allowsRelationLists = true
     @State private var isUIDCopied = false
     @State private var uidCopyResetTask: Task<Void, Never>?
     private var card: UploaderCard? { viewModel.profile?.card }
@@ -619,8 +622,8 @@ struct UploaderSpaceHeaderView: View {
                 columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: statColumnCount),
                 spacing: 10
             ) {
-                statItem("粉丝", value: viewModel.followerCount ?? card?.fans)
-                statItem("关注", value: viewModel.followingCount ?? card?.attention)
+                statItem("粉丝", value: viewModel.followerCount ?? card?.fans, relationList: .followers)
+                statItem("关注", value: viewModel.followingCount ?? card?.attention, relationList: .followings)
                 statItem("获赞", value: viewModel.likeCount)
                 statItem(
                     "投稿", value: viewModel.archiveCount ?? (viewModel.videos.isEmpty ? nil : viewModel.videos.count))
@@ -673,13 +676,26 @@ struct UploaderSpaceHeaderView: View {
             }
         }
     }
-    private func statItem(_ title: String, value: Int?) -> some View {
+    private var relationListRouteOwner: VideoOwner {
+        VideoOwner(mid: owner.mid, name: card?.name ?? owner.name, face: card?.face ?? owner.face)
+    }
+    @ViewBuilder private func statItem(
+        _ title: String, value: Int?, relationList: UploaderRelationListKind? = nil
+    ) -> some View {
         let countText = BiliFormatters.compactCount(value)
-        return VStack(alignment: .center, spacing: 4) {
+        let label = VStack(alignment: .center, spacing: 4) {
             Text(countText).font(.subheadline.weight(.bold)).monospacedDigit()
             Text(title).font(.caption2).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .center).accessibilityElement(children: .combine).accessibilityLabel(
             value == nil ? "\(title) 暂无数据" : "\(title) \(countText)")
+        if let relationList, allowsRelationLists, viewModel.isOwnSpace {
+            NavigationLink(value: UploaderRelationListRoute(owner: relationListRouteOwner, kind: relationList)) {
+                label.frame(minHeight: UploaderSpaceLayoutPolicy.minimumInteractiveHeight).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityHint("查看\(title)列表")
+                .accessibilityIdentifier("uploader.space.stat.\(relationList.rawValue)")
+        } else {
+            label
+        }
     }
     @ViewBuilder private var badges: some View {
         if let level = overview?.level {

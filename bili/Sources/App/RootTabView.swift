@@ -412,6 +412,13 @@ struct RootTabView: View {
                     persistentOverlaysHidden: hidesPlaybackStatusBar
                 ).toolbarColorScheme(navigationBarColorScheme, for: .navigationBar).navigationHistoryTitle(
                     route.kind.title)
+        }.navigationDestination(for: UploaderRelationListRoute.self) { route in
+            UploaderRelationListPage(owner: route.owner, kind: route.kind).bottomBarBackButton()
+                .environment(\.isRootTabContent, false).adaptiveDuoFullscreenChrome(
+                    isHidden: disablesDuoVerticalBar, statusBarHidden: hidesGlobalStatusBar,
+                    persistentOverlaysHidden: hidesPlaybackStatusBar
+                ).toolbarColorScheme(navigationBarColorScheme, for: .navigationBar).navigationHistoryTitle(
+                    route.kind.title)
         }.navigationDestination(for: AccountMessageCenterRoute.self) { route in
             Group {
                 if let viewModel = mineViewModelHolder.accountMessageViewModel {
