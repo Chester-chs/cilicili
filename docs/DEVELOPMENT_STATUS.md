@@ -1,6 +1,6 @@
 # 开发接续状态
 
-更新于 2026-12-12（Asia/Shanghai）。本文件记录 `v2.0.3` 以来的活跃开发里程碑、测试结论与发布状态；`v2.0.3` 之前的早期历史记录已完整归档至 [DEVELOPMENT_STATUS_ARCHIVE.md](archive/DEVELOPMENT_STATUS_ARCHIVE.md)，历史专项排障/实验文档归档在 [docs/archive/](archive/)。
+更新于 2026-12-13（Asia/Shanghai）。本文件记录 `v2.0.3` 以来的活跃开发里程碑、测试结论与发布状态；`v2.0.3` 之前的早期历史记录已完整归档至 [DEVELOPMENT_STATUS_ARCHIVE.md](archive/DEVELOPMENT_STATUS_ARCHIVE.md)，历史专项排障/实验文档归档在 [docs/archive/](archive/)。
 
 ## 当前基线与环境
 
@@ -2078,3 +2078,85 @@
     - **包内元信息与签名校验**：`Info.plist` 精确校验 `CFBundleShortVersionString == 2.1.1`、`CFBundleVersion == 823`、`CFBundleIdentifier == com.rayc.cilicili`、`MinimumOSVersion == 26.1`、iPhone/iPad `CFBundleAlternateIcons` 精确包含 `AppIconPlay` / `AppIconKawaii` / `AppIconLegacy`；包内零 `_CodeSignature`、零 `embedded.mobileprovision`；SHA-256 为 `ffcdabf5d3b1b0b319f343ffffb97dc4761e33d617c6059bf49e883f8aed34ec`。
 - **发版状态**：
   - 已推送 `origin/main`、在最新 `HEAD` 打附注标签 `v2.1.1` 并推送远端，同步在 GitHub 发布 Latest Release `v2.1.1`（附 `bili-release-unsigned.ipa` 与 `bili-release-unsigned.ipa.sha256`）。
+
+### 2026-12-12 · Fork 竖屏播放和详情外观真机候选
+
+- 本轮在 `Chester-chs/cilicili` 的 `verify/issue-78-portrait-playback` 工作树上进行。上游基线为 `f9a76e51`，集成起点为 `0e950ece`。仅获准向此测试分支推送并构建。未发布正式版、创建 PR 或合并。正式发布须等用户完成 iPhone 测试并确认。
+- `943b8931` 保留 Build 816 页面外观和原生边缘效果，离屏解绑工具栏，覆盖页面返回时恢复上一持有者的外观。收起过渡时补足标题和状态栏底色，收藏、投币回调只捕获对应 Binding。已撤销旧方案 `8c223ad4`，包内无诊断面板。
+- `ebfb39f9` 避免延迟的自动播放判断覆盖后续点击或跨 Tab 跳转。`09c25cde` 限制小屏幕横版画面上方的固定弹幕轨数。`0659158a` 校准限高视频弹窗单档预期，保留无限高场景的大档位检查。
+- `86f76ba3` 同步自动换片与上下滑索引，补齐延迟到达的相关视频，按首帧和网络策略预取相邻视频。缺 CID 时独立加载详情，取流失败可重试、跳过或收起。竖屏评论统一弹窗状态，关闭或换片时清空目标，提交前校验当前视频，复用时间戳、截图及管理动作。经典仍为默认模式。
+- [823078.14 云端构建](https://github.com/Chester-chs/cilicili/actions/runs/49003412402) 对应 `9b8842cd`。Release 打包成功，已核验未签名 IPA 及 SHA-256 `189745c59df536f19a322c57c14b131656682178042940597ed5eecf4d4f5d29`。174 个测试中顶部恢复用例 1 个失败，6 个断言均发生在窗口切浅色后，不能用此包验收 #79。
+- `33c548f1` 在预加载前及跨异步操作后检查当前视频及导航状态。`b40e5ef6` 改为直接监听判断顶部效果时读取的根视图，移除子控制器的间接监听。回归测试等待实际外观传播和自动重绑，不再由测试手动调用刷新。
+- [823078.15 云端构建](https://github.com/Chester-chs/cilicili/actions/runs/49005306220) 对应 `2eccc40c`。六处版本配置均为 `2.1.1 (823078.15)`。
+- 已验证 Xcode 27.2 Release 打包成功，云端工作流选择 iPhone 18 Pro Max / iOS 27.2 模拟器，175 项定向回归测试全部通过。包含自动恢复顶部模糊、工具栏交接、离屏后旧请求失效、评论目标校验和窄屏弹幕。未运行全量回归、Instruments 或 iOS 26 真机测试。
+- 已下载并核对 GitHub 产物压缩包摘要、IPA 完整性、构建提交、版本、Bundle ID、iOS 26.1 最低系统及未签名状态。IPA 大小 23,005,164 B，SHA-256 为 `00b0f4d565e9212308ae456c7313229e85f5463795350313dc27b421e8127437`。推荐仅测试本包，禁止将模拟器的状态断言视为实际屏幕条纹已消失的证据。
+
+**真机验收待办**
+
+1. 在能复现 #79 的 iPhone 17 / iOS 26.7.2 上设置系统浅色，应用跟随系统。对同一视频分别观察播放中底部、暂停后连续上滑不松手、松手停稳两秒后的上下边缘。核实标题清晰、顶部原生模糊恢复、无条纹。录屏无法替代肉眼观察。
+2. 横屏全屏往返、暂停收起再展开，检查黑色播放器上方状态栏白字。切换简介和评论，打开设置、投币、收藏，进入个人空间再返回，检查页面和工具栏配色。重复手动浅色、深色，并复查 iPad 分栏及交互式返回取消。
+3. 从首页推荐进入竖屏，检查评论时间戳、换片关闭旧评论、头像与关注角标触控、自动连播后的双向翻页、弱网重试与跳过。检查经典模式及连续进出详情的内存回收。
+
+### 2026-12-12 · Fork 竖屏控件常驻测试
+
+- 测试分支为 `Chester-chs/cilicili` 的 `verify/issue-78-portrait-playback`，功能提交为 `eba1a7d5`。本轮仅调整竖屏播放时的三组控件显隐及其设置，未修改评论区背景、状态栏或 #79 边缘效果。
+- 竖屏播放器右下角齿轮打开「播放设置」，在「弹幕设置」下方新增「竖屏控件常驻」。默认开启，顶部收起与投屏、右侧互动栏、底部 UP 主信息与播放控件保持显示。关闭后立即隐藏，单击画面临时显示，约三秒后自动收起。保留原有辅助功能与二级菜单的计时例外。设置独立保存，横屏和经典模式继续使用原来的显隐策略。
+- [823078.16 构建](https://github.com/Chester-chs/cilicili/actions/runs/49008635351) 为 `a038520d`。Release 包已核验，5 项新增测试通过，187 项定向测试中 1 项 16:9 初始布局用例超时，产生 2 条失败记录。后续复跑保留原有断言与时限。
+- [823078.17 复跑](https://github.com/Chester-chs/cilicili/actions/runs/49011236393) 为 `8cc3c599`。仅按构建规则递增六处构建号，应用源码和测试与上一包一致。
+- Xcode 27.2 构建成功，已核对未签名 IPA、提交、版本和 SHA-256 `e7fdd67d3629477986ca4c9014eda4a03908ae4e7cf22db0b5c62f3ae76a1fea`。云端 iPhone 18 Pro Max / iOS 27.2 定向测试 186/187 通过，5 项新测试全部通过。普通详情页 16:9 用例本次通过初始布局但在上滑收回时超时（`PlaybackDetailSharedLayoutTests.swift:1562`）。复现阶段与上一包不同，原因未确认。需在正式版前核查，当前不发布。
+- 待用户真机检查播放超过三秒、上下切片、打开再关闭评论、横屏后返回以及重启应用时三组控件是否符合开关状态，点按空白处能否重新打开设置。正式版须等用户验收后再更新。
+
+### 2026-12-12 · Fork 竖屏评论区阅读增强
+
+- 分支为 `Chester-chs/cilicili` 的 `verify/issue-78-portrait-playback`。功能提交 `63e43863`，构建提交 `871894b0`。六处目标配置均为 `2.1.1 (823078.18)`。仅推送了测试分支，正式更新待用户真机确认。
+- 在竖屏播放设置的「竖屏控件常驻」下增加「评论区阅读增强」，默认开启，两个开关独立保存。关闭后保留原有透明效果。仅竖屏视频入口启用，普通详情、动态、个人空间不继承阅读衬底。
+- 参考 [liquid-glass 的 GlassCard](https://github.com/bilalgursen/liquid-glass/blob/main/src/components/liquid-glass/glass-card.tsx) 将内容着色与原生玻璃边缘分开。评论、回复和对话页在滚动区背后使用系统背景色，主体不透明度浅色 78%、深色 84%，减少透明度或增强对比度时为实色。保留原有高度档位与顶部玻璃控件，拉至大档时交还原生背景。增强弹层打开时暂时淡出播放器控件，关闭后继续原来的常驻或点按显隐逻辑。
+- [云端验证](https://github.com/Chester-chs/cilicili/actions/runs/49019146942) 使用 Xcode 27.2、iPhone 18 Pro Max / iOS 27.2 模拟器，193 项定向测试全部通过。6 项新增测试覆盖偏好及备份、运行时同步、遮挡范围、弹窗档位、辅助功能、黑白画面上的 SwiftUI 衬底渲染。前两版超时的普通 16:9 布局用例本次通过，未调整其代码或时限，尚不能判断此前超时原因。
+- Release 未签名 IPA 已下载，23,025,764 B，SHA-256 为 `081f989f961fb3b4722f3b872fdff0c87e65c338e4f33d5daa2a753fbc4750e6`。已核对构建提交、压缩包摘要、IPA 完整性、Bundle ID、版本、iOS 26.1 最低系统及未签名状态。
+- 真机待验收。用同一条明暗变化较大的视频对比开关，检查评论、楼中楼、对话、展开和收起，确认玻璃边缘与正文对比度，以及关闭时控件恢复。仍需用户确认实际动效、iOS 26 设备表现和旧版的边缘条纹。
+
+### 2026-12-12 · Fork 竖屏评论回退、互动数量及换片黑屏修复
+
+- 测试分支为 `Chester-chs/cilicili` 的 `verify/issue-78-portrait-playback`。中间构建 `823078.19` 已由 `823078.20` 取代，最终构建提交 `7a71a0a2`，六处工程版本均为 `2.1.1 (823078.20)`。未发布正式版或合并 PR。
+- 按用户反馈，`7b6a311c` 回退 `63e43863` 的阅读增强和设置项。评论、回复、对话弹窗及控件显隐恢复到 `823078.17`，保留「竖屏控件常驻」。`9d785a8b` 将竖屏右侧四个互动按钮的外边距从 20 pt 调整为 10 pt，未改共享锁屏按钮策略。
+- `cfe24ab5` 在竖屏播放设置增加「显示互动数量」，默认关闭。开启后在各按钮下显示当前视频的点赞、评论、投币和收藏总数，复用现有视频统计及万、亿格式，未知值显示短横线。此开关与经典详情页设置及常驻开关独立。
+- `c08759d4` 处理上滑切片后声音、进度和弹幕正常但画面变黑的问题。旧播放器在停止及释放时都可能清理已复用的 AVKit 控制器。现在先释放本引擎的监听、引用及浮层，再仅当控制器仍绑定本引擎的 AVPlayer 时解除画面绑定。未改变弹幕、清晰度或自动播放策略。
+- [Xcode 27.2 云端验证](https://github.com/Chester-chs/cilicili/actions/runs/49024213518) 使用 iPhone 18 Pro Max / iOS 27.2 模拟器，195 项定向测试通过。包含本地视频在同一宿主换片后延迟停止旧引擎、新 AVPlayer 和播放项仍在且 AVKit 已准备显示画面，以及延迟解绑、迁移、后台恢复、统计显示、偏好保存和小屏间距。Release 未签名 IPA 23,013,927 B，已核验版本、提交、Bundle ID、完整性和 SHA-256 `a7ea7748a1027c3f7522f88295f7eb0a010af9cd31d779091d72f1007e4d0b66`。
+- 待真机确认真实推荐流中慢滑、快速连滑、下滑返回、横竖屏视频交替时的画面、声音、进度和弹幕同步。另需确认评论弹窗与 `.17` 一致，右栏间距满意，互动计数开关重启后仍保持。正式更新待用户验收。
+
+### 2026-12-12 · Fork 竖屏播放版 2.1.1（823078.20）正式发布
+
+- 用户已确认当前测试包可发布。[GitHub Release](https://github.com/Chester-chs/cilicili/releases/tag/release-issue-78-b823078.20) 已公开并标记为 `Chester-chs/cilicili` 的 Latest，上一公开竖屏构建为 `823078.12`。本地留存[完整更新说明](releases/823078.20.md)。
+- 标签 `release-issue-78-b823078.20` 指向 `verify/issue-78-portrait-playback` 上的 `7a71a0a2`，使用已验收的未签名 IPA 原包，未重新编译或改变工程版本。上游和 Fork 主分支未改动，没有合并 PR。
+- 本次发布包含滑动换片黑屏修复、播放中打开评论、头像进空间、独立的控件常驻与互动数量开关、右栏位置调整、自动连播及预加载优化。未包含已撤回的阅读增强功能。
+- [云端构建](https://github.com/Chester-chs/cilicili/actions/runs/49024213518) 的 195 项定向测试全部通过。本轮核验 Release 非草稿、非预发布，远端标签与本地一致。匿名回下载 IPA 和 SHA-256 文件均返回 HTTP 200，IPA 为 23,013,927 B，解压校验通过，与验收包逐字节一致，SHA-256 `a7ea7748a1027c3f7522f88295f7eb0a010af9cd31d779091d72f1007e4d0b66`。
+- 应用内检查更新仍查询 `Rone89/cilicili`。Fork 用户需从仓库的发布页下载。#79 在反馈设备上的边缘细纹仍待真机专项确认。
+
+### 2026-12-12 · 上游 PR #80 与竖屏续页交接
+
+- 上游 [Rone89/cilicili PR #80](https://github.com/Rone89/cilicili/pull/80) 已提交，基于 `main` 的 `f9a76e51`，来自 `Chester-chs:codex/portrait-playback-78` 的 `0a12e318`，共 7 个提交、39 个 Swift 文件。源码与测试目录和已验收的 `7a71a0a2` 完全相同。PR 未包含 Fork 工作流、构建号与交接记录，尚未合并，上游未发版。
+- [上游 CI](https://github.com/Rone89/cilicili/actions/runs/49036972769) 在 Xcode 26 编译失败，日志出现 `toolbarVerticalBehavior` 与 `UIVerticalBarBehavior` 等 SDK 报错。基线也存在对应工具链问题。Fork 的 195 项通过仅适用于原 `.20`。
+- 测试树 `verify/issue-78-portrait-playback` 中有未提交的 `LibraryStore.swift` 和 `VideoDetailPlaybackSettingsMenu.swift` 修改，仅加入默认关闭的 `portraitFeedAutoAdvanceEnabled` 设置和入口，未接入播完逻辑，未构建。详情页新建会话只提供有限的相关视频且 `source: nil`，因此刷到底会提示最后一条。
+- 后续需求为所有入口持续补充视频，默认沿用原播放顺序，可开启「播完自动切到下一条」，长标题点按可查看全文。均待实现和验证。先给用户新测试包，不发布或合并。后续上游贡献请更新已有 PR #80。
+
+### 2026-12-13 · Fork 竖屏持续刷视频、播完自动切到下一条与长标题展开（823078.23）
+
+- 测试分支为 `Chester-chs/cilicili` 的 `verify/issue-78-portrait-playback`，基于已验收的 `.20`（`7a71a0a2`）。功能提交 `305b4aea`（持续加载与播完自动切换，保留 Codex 先行写入的 `LibraryStore` 设置与播放设置入口）、`519ffa9b`（长标题展开）、`be363a24` / `c857da42`（回归测试）、`b130b2d2`（编译修复）、`fda084bf`（代码审查修复）。构建提交 `6b48d2fd`，六处工程版本均为 `2.1.1 (823078.23)`。本轮在用户关机后由云端线程接续完成。
+- **持续推荐**：`PortraitFeedSession` 改为按顺序调用补页来源。普通详情页（搜索、个人空间、相关推荐、竖屏收起后再进入）先取起始视频的完整相关列表（`VideoPreloadCenter.relatedVideos`，复用详情页的缓存与请求、屏蔽 UP 和推荐过滤），失败或用尽后接入竖屏独立推荐流；首页推荐和自动模式入口只读取首页已加载列表，之后直接接独立推荐流，不再翻首页分页。独立推荐流持有自己的 `HomeFeedPageCoordinator`，App 推荐游标按 `RecommendFeedCursorScope.portraitFeed` 单独存放，请求键带作用域，不重置、不抢占首页游标、不领取首页预热页，游客模式不写回首页游客游标。
+- **补页约束**：距末尾少于 3 条时预加载；同一时间只有一个加载，离开竖屏时作废迟到结果；按 BV 号去重并跳过看过的视频和番剧；单次加载最多 3 个请求，连续 2 次无新视频后暂停自动补页，失败后 8 秒内不自动重试；上滑到底立即重试（最短间隔 1 秒），提示「正在加载更多推荐」「正在重试加载推荐」「暂时没有更多推荐，稍后上滑重试」「加载失败，上滑重试」。当前视频始终保留，之前的视频可下滑返回。
+- **播完自动切到下一条**：竖屏播放设置「显示互动数量」下新增开关，默认关闭，键 `cc.bili.videoDetail.portraitFeedAutoAdvanceEnabled.v1`，随设置备份。开启后在 `handleStandardVideoPlaybackEnded()` 的定时关闭检查之后接管自然播完：有下一条则翻页并播放（即使详情自动播放关闭）；下一条未加载时提示「正在加载下一个视频」并等补页，补页到达时仅在仍停在同一条、仍处于播完状态、前台且开关仍开时才翻页。后台、拖动进度到结尾 1.5 秒内、正在拖动时保持在结尾，不切换也不执行原播放顺序；关闭开关、退出竖屏或横屏全屏时沿用原播放顺序；手动滑动、收起、进入个人空间都会取消等待。
+- **长标题**：`PortraitFeedExpandableTitle` 测量两行与完整高度，只有超过两行的标题接收触摸，点按展开或收起（0.28 秒平滑动画，减少动态效果时无动画），最高为屏幕高度的 1/4（120–260 pt）后在区域内滚动。标题区仍保留右侧互动栏避让；在标题上竖向拖动继续交给上下翻页；展开期间暂停控件自动隐藏；换片自动收起。短标题保持原样且不拦截手势。
+- **代码审查修复（`fda084bf`）**：相关列表请求在等待前就被标记为已用，收起竖屏中断请求后再进入会跳过整个相关列表，现改为交付后才标记；会话把非自身发起的取消视为失败，等待自动切换的用户会收到重试提示，不再静默停止。新增 2 项对应测试。
+- [823078.21 构建](https://github.com/Chester-chs/cilicili/actions/runs/49040152310) 的 IPA 成功，228 项测试中 33 项失败（测试替身被会话弱引用释放、一条前提有误的请求合并测试），已由 `c857da42` 修正，未删除断言或放宽时限；`.22` 被 `.23` 取代未跑完。
+- [823078.23 云端验证](https://github.com/Chester-chs/cilicili/actions/runs/49042235674) 使用 Xcode 27.2、iPhone 18 Pro Max / iOS 27.2 模拟器，230 项定向测试全部通过，其中 `PortraitFeedContinuationTests` 24 项，覆盖详情页 6 条相关后继续加载、首页多次分页、全重复/空页/网络失败与重试、单飞与迟到结果作废、快速连滑、自动切换开关与等待补页时退出或手动换片、长标题展开收起与换片重置、阅读时控件保持；`.20` 的换片黑屏回归用例同时通过。Release 未签名 IPA 由 Xcode 27.2 打包成功，Bundle ID `com.rayc.cilicili`、版本 `2.1.1 (823078.23)`、构建提交 `6b48d2fd`，IPA SHA-256 `e5d01492e6feae8b3d215d3f2f5ff5bea385e06ba4bf70a8646b5a9466f31af2`；[产物压缩包](https://github.com/Chester-chs/cilicili/actions/runs/49042235674/artifacts/16646218715) 22,907,819 B，摘要 `a443a18133db17c4a7b5697370108582010dc7df1f4c9e81b8b6bf0d50c11d95`。云端网络不允许访问产物存储，未在云端解压校验 IPA，需下载到 `C:\Users\Chester\Downloads\cilicili-issue78\` 后核对 SHA-256 与完整性。
+- **上游 PR**：同一 [PR #80](https://github.com/Rone89/cilicili/pull/80) 的分支 `codex/portrait-playback-78` 追加上述 6 个源码与测试提交（`0a12e318..9880a4e0`），只含 `bili/` 与 `biliTests/`，不含 Fork 工作流、构建号和文档，未合并、未发版。云端线程无法同时接入同名的上游仓库，PR 描述的中文更新说明需另行补充。
+- **待真机验证**：真实推荐流长时间连续上滑（含详情页入口用尽相关推荐后的衔接）、弱网与恢复后的重试、首页返回后推荐顺序与位置不变；开启自动切换后自然播完、拖到结尾、暂停、锁屏/后台、打开评论、进入个人空间、定时关闭「播完当前」的行为；长标题在小屏与 Pro Max 上的展开高度、滚动、与头像/关注/右侧按钮/进度条的触控，以及标题上的双击和长按（标题区内双击会展开再收起，不触发暂停）；长时间刷视频的内存与发热。
+
+### 2026-12-13 · 上游合并 PR #80 后的接续：设置行统一（823078.24）与个人空间关注/粉丝列表、横屏双击快进快退（823078.25）
+
+- **基线变化**：上游 `Rone89/cilicili` 已合并 [PR #80](https://github.com/Rone89/cilicili/pull/80)（合并提交 `0e39d12`），竖屏播放进入上游 `main`。后续 Fork 工作改为基于上游 `main`：[PR #81](https://github.com/Rone89/cilicili/pull/81) 分支 `claude/project-thread-d5l94k`（`ebb68dc`）把竖屏设置行统一为「清晰度」同款单行、重命名「竖屏显示互动数量」并移除「播完自动切到下一条」；对应测试包 `823078.24` 由该分支手动触发 Fork 工作流产出（IPA 成功，定向测试仅已知偶发的 `PlaybackDetailSharedLayoutTests` 超时一例失败，与改动无关）。
+- **本轮分支**：功能分支 `feat/profile-lists-and-double-tap-seek`（基于 `ebb68dc`，只含 `bili/` 与 `biliTests/`）：`90be141` 个人空间关注/粉丝列表、`d0d1b74` 横屏双击快进快退、`3a2f3f8` 测试。测试分支 `verify/issue-78-profile-lists-double-tap-seek` 在其上追加 Fork 工作流、文档与六处 `CURRENT_PROJECT_VERSION = 823078.25`（`MARKETING_VERSION` 仍为 `2.1.1`）。未推送上游、未更新任何上游 PR，等待用户真机验证后再决定。
+- **我的个人空间 → 关注 / 粉丝列表**（`UploaderRelationListView.swift`、`UploaderView.swift`、`RootTabView.swift`）：个人空间头部的「粉丝」「关注」计数改为可点，推入 `UploaderRelationListPage`。列表走 `/x/relation/fans` 与 `/x/relation/followings`（`vmid` 为本人、每页 50、`order_type=attention`），滚动到底自动翻页、下拉刷新、右上角刷新，表头显示「共 N 人」；行内为头像、昵称与官方认证或签名，点击进入该用户空间（`VideoOwnerRouteLink`）。仅本人空间且非弹窗形态时计数可点（他人空间与评论头像弹出的空间页保持原样，弹窗内没有对应导航目标）。
+- **横屏双击快进快退**（`BiliPlayerSurfaceGestureLayer.swift`、`LibraryStore.swift`、`VideoDetailPlaybackSettingsMenu.swift`、`MinePlaybackSettingsView.swift`）：`PlayerDoubleTapGesturePolicy.action` 在横屏全屏（`isFullscreenActive` 且画面宽大于高、流可 seek）时把左 1/4 双击判定为快退、右 1/4 为快进，中间 1/2 仍为暂停/播放；内嵌 16:9 播放器、竖屏全屏与直播间保持整面双击暂停。步长新增 `PlayerLandscapeDoubleTapSeekStep`（5 秒 / 10 秒，默认 10 秒，键 `cc.bili.player.landscapeDoubleTapSeekStep.v1`，随设置备份）。播放器齿轮「播放设置」在「弹幕设置」下方新增「横屏双击快进快退」行，竖屏弹窗复用 `portraitRow`（与「清晰度」完全同一字体与样式），横屏玻璃面板复用 `SurfaceOnlyLandscapeMenuRow`，子页为 5 秒 / 10 秒勾选列表；「我的 → 播放设置 → 手势与播放参数」同步提供菜单选择。触发后在对应一侧短暂显示「快进/快退 N 秒」玻璃徽标（0.9 秒，连续同向双击累加显示），VoiceOver 提供「快退/快进 N 秒」自定义操作。
+- **新增测试**：`PlayerDoubleTapGesturePolicyTests` 增加分区边界、禁用回退、横屏全屏/可 seek 前提、步长选项与徽标累加 6 项；新增 `UploaderRelationListTests` 覆盖关系列表解码（字符串 UID、空签名、未认证、无 mid 条目过滤、缺省 list/total）、翻页判定、表头文案、端点映射与步长设置持久化。Fork 工作流定向测试列表加入这两个用例类。
+- **待云端与真机验证**：`823078.25` 云端构建结果待回填；真机需确认个人空间两处计数的点击区域、列表翻页与进入他人空间后的返回，横屏双击左右两侧与中间的手感、锁屏时不触发、快进到结尾/快退到开头的边界，以及新设置行在竖屏弹窗与横屏面板中的字体是否与「清晰度」一致。
