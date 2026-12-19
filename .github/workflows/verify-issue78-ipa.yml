@@ -1,9 +1,16 @@
 name: Playback regression and test IPA (fork)
+run-name: Playback ${{ inputs.target }} · ${{ github.ref_name }}
 on:
-  push:
-    branches: [codex/playback-223]
-    paths-ignore:
-      - 'docs/**'
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        description: Xcode 27 check to run
+        required: true
+        default: test
+        options:
+          - test
+          - ipa
 
 permissions:
   contents: read
@@ -15,7 +22,7 @@ concurrency:
 jobs:
   ipa:
     name: Xcode 27 unsigned test IPA
-    if: github.repository == 'Chester-chs/cilicili' && contains(github.event.head_commit.message, '[ipa]')
+    if: github.repository == 'Chester-chs/cilicili' && github.ref == 'refs/heads/codex/playback-223' && inputs.target == 'ipa'
     runs-on: xcode-27
     timeout-minutes: 45
 
@@ -82,7 +89,7 @@ jobs:
 
   unit:
     name: Xcode 27 playback regression tests
-    if: github.repository == 'Chester-chs/cilicili' && !contains(github.event.head_commit.message, '[ipa]')
+    if: github.repository == 'Chester-chs/cilicili' && github.ref == 'refs/heads/codex/playback-223' && inputs.target == 'test'
     runs-on: xcode-27
     timeout-minutes: 60
 
